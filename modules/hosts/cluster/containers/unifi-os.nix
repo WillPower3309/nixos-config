@@ -16,7 +16,6 @@ let
     finalImageTag = "v1.8.0";
   };
 
-  # container path -> subdirectory of stateDir (named as the unifi-os-server module did, so old state copies over 1:1)
   state = {
     "/persistent" = "persistent";
     "/var/log" = "log";
@@ -64,6 +63,12 @@ in {
             # systemd runs as PID 1 and needs a writable cgroup tree
             securityContext.privileged = true;
             env = [{ name = "TZ"; value = "America/Toronto"; }];
+            # APs discover the controller with a UDP 3478 broadcast
+            ports = [{
+              containerPort = 3478;
+              hostPort = 3478;
+              protocol = "UDP";
+            }];
             # one volume each for state and tmpfs, with a subPath per mount (kubelet creates missing subdirectories)
             volumeMounts = lib.mapAttrsToList (path: subPath: { name = "state"; mountPath = path; inherit subPath; }) state
               ++ map (path: { name = "tmpfs"; mountPath = path; subPath = lib.removePrefix "/" path; }) tmpfs;
@@ -99,7 +104,10 @@ in {
       entryPoints = [ "websecure" ];
       routes = [{
         kind = "Rule";
-        match = "Host(\`${name}.willmckinnon.com\`)"; # config.constants.domain
+        # the AP adopts over https://<ip-that-answered-3478>, so match it alongside the hostname
+        # TODO: add the other nodes' LAN IPs
+        # TODO: use config.constants.domain
+        match = "Host(\`${name}.willmckinnon.com\`) || Host(\`10.1.10.3\`)";
         services = [{
           inherit name port;
           scheme = "https";

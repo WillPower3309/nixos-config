@@ -71,11 +71,16 @@ in {
         # pods on flannel (coredns, metrics-server) reach the API server and kubelet through these
         trustedInterfaces = [ "cni0" "flannel.1" ];
         interfaces = {
-          "${lanVlanInterface}".allowedTCPPorts = [
-            6443 # kubectl from the LAN
-            80  # traefik (redirects to https)
-            443 # traefik TLS
-          ];
+          "${lanVlanInterface}" = {
+            allowedTCPPorts = [
+              6443 # kubectl from the LAN
+              80  # traefik (redirects to https)
+              443 # traefik TLS
+            ];
+            allowedUDPPorts = [
+              3478 # unifi controller discovery (unifi-os pod's hostPort)
+            ];
+          };
           "${clusterInterface}" = {
             allowedTCPPorts = [
               6443 # API server

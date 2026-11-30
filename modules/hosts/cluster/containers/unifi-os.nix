@@ -63,12 +63,6 @@ in {
             # systemd runs as PID 1 and needs a writable cgroup tree
             securityContext.privileged = true;
             env = [{ name = "TZ"; value = "America/Toronto"; }];
-            # APs discover the controller with a UDP 3478 broadcast
-            ports = [{
-              containerPort = 3478;
-              hostPort = 3478;
-              protocol = "UDP";
-            }];
             # one volume each for state and tmpfs, with a subPath per mount (kubelet creates missing subdirectories)
             volumeMounts = lib.mapAttrsToList (path: subPath: { name = "state"; mountPath = path; inherit subPath; }) state
               ++ map (path: { name = "tmpfs"; mountPath = path; subPath = lib.removePrefix "/" path; }) tmpfs;
@@ -96,6 +90,26 @@ in {
     };
   };
 
+  # Device-facing load balancer for UniFi hardware: the only ports devices need.
+  # k3s's service-lb (klipper-lb) forwards both TCP and UDP; its svclb pod is
+  # pinned to the node hosting the unifi pod, and the keepalived VIP (unifiIP
+  # in cluster.nix, vrid 2) follows that same node.
+  flake.modules.nixos.cluster.services.k3s.manifests."${name}-device-lb".content = {
+    apiVersion = "v1";
+    kind = "Service";
+    metadata = { name = "${name}-device"; namespace = "default"; };
+    spec = {
+      type = "LoadBalancer"; # required for k3s's service-lb to create the svclb pod, and for externalTrafficPolicy
+      selector.app = name;
+      externalTrafficPolicy = "Local"; # preserves device source IPs; pins the svclb pod to the unifi pod's node
+      ports = [
+        { name = "inform"; port = 8080; targetPort = 8080; protocol = "TCP"; } # /inform: TNBU binary, adoption and re-inform
+        { name = "data"; port = 8443; targetPort = 8443; protocol = "TCP"; } # device protocol (TLS): config, stats, video
+        { name = "stun"; port = 3478; targetPort = 3478; protocol = "UDP"; } # STUN: device external-IP discovery
+      ];
+    };
+  };
+
   flake.modules.nixos.cluster.services.k3s.manifests."${name}-ingress".content = {
     apiVersion = "traefik.io/v1alpha1";
     kind = "IngressRoute";
@@ -104,10 +118,7 @@ in {
       entryPoints = [ "websecure" ];
       routes = [{
         kind = "Rule";
-        # the AP adopts over https://<ip-that-answered-3478>, so match it alongside the hostname
-        # TODO: add the other nodes' LAN IPs
-        # TODO: use config.constants.domain
-        match = "Host(\`${name}.willmckinnon.com\`) || Host(\`10.1.10.3\`)";
+        match = "Host(\`${name}.willmckinnon.com\`)"; # TODO: use config.constants.domain
         services = [{
           inherit name port;
           scheme = "https";

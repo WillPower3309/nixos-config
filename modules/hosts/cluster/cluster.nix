@@ -33,6 +33,7 @@ let
 
   initNode = "node0";
   virtualIP = "10.1.10.20";
+  unifiIP = "10.1.10.21"; # UniFi device VIP (vrid 2, follows the unifi pod)
   traefikGID = "65532";
 
 # TODO: NTP?
@@ -41,11 +42,18 @@ in {
     inputs.self.lib.mkNixos "x86_64-linux" hostName
   ) nodes;
 
-  flake.networks."10".reservations = [{
-    hostname = "cluster";
-    ip-address = virtualIP;
-    hw-address = "00:00:5e:00:01:01"; # keepalived's VRRPv2 virtual MAC is 00:00:5e:00:01:<vrid>
-  }] ++ lib.mapAttrsToList (hostName: node: {
+  flake.networks."10".reservations = [
+    {
+      hostname = "cluster";
+      ip-address = virtualIP;
+      hw-address = "00:00:5e:00:01:01"; # keepalived's VRRPv2 virtual MAC is 00:00:5e:00:01:<vrid>
+    }
+    {
+      hostname = "unifi"; # UniFi device discovery name (DNS); the VIP follows the unifi pod
+      ip-address = unifiIP;
+      hw-address = "00:00:5e:00:01:02"; # keepalived's VRRPv2 virtual MAC is 00:00:5e:00:01:<vrid>
+    }
+  ] ++ lib.mapAttrsToList (hostName: node: {
     hostname = hostName;
     ip-address = node.lanIpAddress;
     hw-address = node.lanMacAddress;
@@ -76,9 +84,11 @@ in {
               6443 # kubectl from the LAN
               80  # traefik (redirects to https)
               443 # traefik TLS
+              8080 # unifi controller /inform (device VIP)
+              8443 # unifi device protocol, TLS (device VIP)
             ];
             allowedUDPPorts = [
-              3478 # unifi controller discovery (unifi-os pod's hostPort)
+              3478 # unifi STUN (device VIP)
             ];
           };
           "${clusterInterface}" = {
@@ -224,11 +234,34 @@ in {
       keepalived = {
         enable = true;
         openFirewall = true;
+        enableScriptSecurity = true; # required whenever any vrrp_script is present
         vrrpInstances.lan = {
           interface = "${lanInterface}.${toString lanVlan}";
           virtualRouterId = 1;
           priority = node.priority;
           virtualIps = [{ addr = "${virtualIP}/24"; }];
+        };
+        # vrid 2: the UniFi device VIP. Master is the node with a Running unifi
+        # pod — k3s pins the service-lb (svclb) pod to the same node, so the
+        # node can only forward device traffic while the pod is there
+        vrrpScripts.check-unifi = {
+          script = "${pkgs.writeShellScript "check-unifi" ''
+            #!${pkgs.bash}/bin/bash
+            [ -n "$(/run/current-system/sw/bin/kubectl get pods -n default -l app=unifi-os \
+              --field-selector spec.nodeName=$HOSTNAME,status.phase=Running --no-headers 2>/dev/null)" ]
+          ''}";
+          user = "root"; # kubectl needs the cluster admin credentials
+          interval = 5; # seconds between checks
+          weight = 100;
+          fall = 3;
+          rise = 1;
+        };
+        vrrpInstances.lan-unifi = {
+          interface = "${lanInterface}.${toString lanVlan}";
+          virtualRouterId = 2;
+          priority = node.priority;
+          virtualIps = [{ addr = "${unifiIP}/24"; }];
+          trackScripts = [ "check-unifi" ];
         };
       };
     };
@@ -241,7 +274,6 @@ in {
       persistence.${config.constants.persistentDir}.directories = [
         "/etc/rancher" # includes the node password the cluster knows this node by
         "/var/lib/rancher" # etcd, containerd images and snapshots
-        "/var/lib/kubelet"
         "/var/lib/cni"
         "/var/lib/workloads" # pod state (hostPath volumes)
       ];

@@ -30,9 +30,10 @@ let
 #      priority = 99;
 #    };
   };
-  initNode = "node0";
 
+  initNode = "node0";
   virtualIP = "10.1.10.20";
+  traefikGID = "65532";
 
 # TODO: NTP?
 in {
@@ -143,7 +144,11 @@ in {
 
     hardware.enableAllFirmware = true;
 
-    age.secrets.cloudflare-token.file = ./cloudflare-token.age;
+    age.secrets.cloudflare-token = {
+      file = ./cloudflare-token.age;
+      group = traefikGID;
+      mode = "0440";
+    };
 
     services = {
       # TODO: joining needs a shared token (agenix tokenFile)
@@ -159,14 +164,6 @@ in {
           "--kube-controller-manager-arg=terminated-pod-gc-threshold=20"
           "--tls-san=${node.lanIpAddress}" # kubectl from the LAN
           "--tls-san=${virtualIP}"
-          (
-            "--traefik-args=entrypoints.websecure.http.tls=true"
-            + ",entrypoints.websecure.http.tls.certResolver=letsencrypt"
-            + ",providers.acme.letsencrypt.email=contact@${config.constants.domain}"
-            + ",providers.acme.letsencrypt.storage=letsencrypt.acme.letsencrypt"
-            + ",providers.acme.letsencrypt.dnsChallenge.provider=cloudflare"
-            + ",providers.acme.letsencrypt.dnsChallenge.resolversOverride=1.1.1.1:53"
-          )
         ];
         gracefulNodeShutdown.enable = true;
 
@@ -180,52 +177,40 @@ in {
                 namespace = "kube-system";
               };
               spec.valuesContent = ''
+                ports:
+                  web:
+                    http:
+                      redirections:
+                        entryPoint:
+                          to: websecure
+                          scheme: https
+                          permanent: true
+                additionalArguments:
+                  - "--entrypoints.websecure.http.tls=true"
+                  - "--entrypoints.websecure.http.tls.certResolver=letsencrypt"
+                  - "--certificatesresolvers.letsencrypt.acme.email=contact@${config.constants.domain}"
+                  - "--certificatesresolvers.letsencrypt.acme.storage=/data/acme.json"
+                  - "--certificatesresolvers.letsencrypt.acme.dnschallenge.provider=cloudflare"
+                  - "--certificatesresolvers.letsencrypt.acme.dnschallenge.resolvers=1.1.1.1:53"
+                persistence:
+                  enabled: true
+                  path: /data
                 env:
                   - name: CLOUDFLARE_DNS_API_TOKEN_FILE
                     value: /etc/traefik/cloudflare-token
+                podSecurityContext:
+                  runAsGroup: ${traefikGID}
+                additionalVolumeMounts:
+                  - name: cloudflare-token
+                    mountPath: /etc/traefik/cloudflare-token
+                    readOnly: true
                 deployment:
                   additionalVolumes:
                     - name: cloudflare-token
                       hostPath:
                         path: ${config.age.secrets.cloudflare-token.path}
                         type: File
-                  additionalVolumeMounts:
-                    - name: cloudflare-token
-                      mountPath: /etc/traefik/cloudflare-token
-                      readOnly: true
               '';
-            };
-          };
-
-          # Redirect all plain-HTTP traffic to HTTPS
-          https-redirect = {
-            content = {
-              apiVersion = "traefik.io/v1alpha1";
-              kind = "IngressRoute";
-              metadata.name = "https-redirect";
-              spec = {
-                entryPoints = [ "web" ];
-                routes = [
-                  {
-                    match = "true";
-                    kind = "Rule";
-                    actions = [{ action = "middleware"; middleware = "https-redirect"; }];
-                  }
-                ];
-              };
-            };
-          };
-          https-redirect-middleware = {
-            content = {
-              apiVersion = "traefik.io/v1alpha1";
-              kind = "Middleware";
-              metadata.name = "https-redirect";
-              spec = {
-                redirectScheme = {
-                  scheme = "https";
-                  permanent = true;
-                };
-              };
             };
           };
         };

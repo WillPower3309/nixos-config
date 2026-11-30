@@ -54,7 +54,7 @@ in {
     imports = with inputs.self.modules.nixos; [
       common
       ssh-server
-      cluster # the pods (home-assistant.nix, unifi-os.nix)
+      cluster # the pods (home-assistant.nix, unifi-os.nix) TODO: better name
     ];
 
     # authorize connected USB4 devices so their network interfaces auto appear
@@ -72,7 +72,8 @@ in {
         interfaces = {
           "${lanVlanInterface}".allowedTCPPorts = [
             6443 # kubectl from the LAN
-            80 # traefik
+            80  # traefik (redirects to https)
+            443 # traefik TLS
           ];
           "${clusterInterface}" = {
             allowedTCPPorts = [
@@ -142,6 +143,8 @@ in {
 
     hardware.enableAllFirmware = true;
 
+    age.secrets.cloudflare-token.file = ./cloudflare-token.age;
+
     services = {
       # TODO: joining needs a shared token (agenix tokenFile)
       k3s = {
@@ -156,8 +159,76 @@ in {
           "--kube-controller-manager-arg=terminated-pod-gc-threshold=20"
           "--tls-san=${node.lanIpAddress}" # kubectl from the LAN
           "--tls-san=${virtualIP}"
+          (
+            "--traefik-args=entrypoints.websecure.http.tls=true"
+            + ",entrypoints.websecure.http.tls.certResolver=letsencrypt"
+            + ",providers.acme.letsencrypt.email=contact@${config.constants.domain}"
+            + ",providers.acme.letsencrypt.storage=letsencrypt.acme.letsencrypt"
+            + ",providers.acme.letsencrypt.dnsChallenge.provider=cloudflare"
+            + ",providers.acme.letsencrypt.dnsChallenge.resolversOverride=1.1.1.1:53"
+          )
         ];
         gracefulNodeShutdown.enable = true;
+
+        manifests = {
+          traefik-acme = {
+            content = {
+              apiVersion = "helm.cattle.io/v1";
+              kind = "HelmChartConfig";
+              metadata = {
+                name = "traefik";
+                namespace = "kube-system";
+              };
+              spec.valuesContent = ''
+                env:
+                  - name: CLOUDFLARE_DNS_API_TOKEN_FILE
+                    value: /etc/traefik/cloudflare-token
+                deployment:
+                  additionalVolumes:
+                    - name: cloudflare-token
+                      hostPath:
+                        path: ${config.age.secrets.cloudflare-token.path}
+                        type: File
+                  additionalVolumeMounts:
+                    - name: cloudflare-token
+                      mountPath: /etc/traefik/cloudflare-token
+                      readOnly: true
+              '';
+            };
+          };
+
+          # Redirect all plain-HTTP traffic to HTTPS
+          https-redirect = {
+            content = {
+              apiVersion = "traefik.io/v1alpha1";
+              kind = "IngressRoute";
+              metadata.name = "https-redirect";
+              spec = {
+                entryPoints = [ "web" ];
+                routes = [
+                  {
+                    match = "true";
+                    kind = "Rule";
+                    actions = [{ action = "middleware"; middleware = "https-redirect"; }];
+                  }
+                ];
+              };
+            };
+          };
+          https-redirect-middleware = {
+            content = {
+              apiVersion = "traefik.io/v1alpha1";
+              kind = "Middleware";
+              metadata.name = "https-redirect";
+              spec = {
+                redirectScheme = {
+                  scheme = "https";
+                  permanent = true;
+                };
+              };
+            };
+          };
+        };
       };
 
       keepalived = {

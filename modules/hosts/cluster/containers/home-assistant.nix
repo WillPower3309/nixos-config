@@ -63,12 +63,13 @@ in {
     };
   };
 
+  # Served over TLS (traefik ACME issues a cert for this host, see tls.nix); port 80 is redirected by the https-redirect IngressRoute.
   flake.modules.nixos.cluster.services.k3s.manifests."${name}-ingress".content = {
     apiVersion = "traefik.io/v1alpha1";
     kind = "IngressRoute";
     metadata = { inherit name; namespace = "default"; };
     spec = {
-      entryPoints = [ "web" ];
+      entryPoints = [ "websecure" ];
       routes = [{
         kind = "Rule";
         match = "Host(\`${name}.willmckinnon.com\`)"; # config.constants.domain

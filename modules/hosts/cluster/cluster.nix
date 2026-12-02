@@ -43,15 +43,16 @@ in {
   ) nodes;
 
   flake.networks."10".reservations = [
+    # keepalived's VRRPv2 virtual MAC is 00:00:5e:00:01:<vrid>
     {
       hostname = "cluster";
       ip-address = virtualIP;
-      hw-address = "00:00:5e:00:01:01"; # keepalived's VRRPv2 virtual MAC is 00:00:5e:00:01:<vrid>
+      hw-address = "00:00:5e:00:01:01";
     }
     {
-      hostname = "unifi"; # UniFi device discovery name (DNS); the VIP follows the unifi pod
+      hostname = "unifi";
       ip-address = unifiIP;
-      hw-address = "00:00:5e:00:01:02"; # keepalived's VRRPv2 virtual MAC is 00:00:5e:00:01:<vrid>
+      hw-address = "00:00:5e:00:01:02";
     }
   ] ++ lib.mapAttrsToList (hostName: node: {
     hostname = hostName;
@@ -241,9 +242,6 @@ in {
           priority = node.priority;
           virtualIps = [{ addr = "${virtualIP}/24"; }];
         };
-        # vrid 2: the UniFi device VIP. Master is the node with a Running unifi
-        # pod — k3s pins the service-lb (svclb) pod to the same node, so the
-        # node can only forward device traffic while the pod is there
         vrrpScripts.check-unifi = {
           script = "${pkgs.writeShellScript "check-unifi" ''
             #!${pkgs.bash}/bin/bash

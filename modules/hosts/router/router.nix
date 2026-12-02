@@ -2,8 +2,6 @@
 
 # TODO: prometheus and grafana, map Prometheus metrics collection exporters to trace live CAKE drop rates and queue latencies onto Grafana
 let
-  authorizedKey = builtins.readFile ../../features/ssh-client/id_ed25519.pub;
-
   wanInterface = "wan0";
   lanInterface = "lan0";
 
@@ -17,11 +15,12 @@ let
     (reservations: lib.lists.flatten reservations)
   ];
 
-  reservationNames = map (reservation: reservation.hostname) allReservations;
-  proxyNames = lib.concatMap (microvm: lib.attrNames microvm.proxy) (lib.attrValues inputs.self.microvms);
+  # the cluster's floating VIP (features/cluster/vip.nix): wildcard DNS points
+  # every unknown subdomain at it
+  clusterVip = lib.findFirst (reservation: reservation.hostname == "cluster") null allReservations;
 
-  proxyAddress = (lib.findFirst (reservation: reservation.hostname == "reverse-proxy")
-    (throw "no reservation for reverse-proxy") allReservations).ip-address;
+  # UniFi device VIP (cluster.nix): target of the unifi A/SRV records
+  unifiReservation = lib.findFirst (reservation: reservation.hostname == "unifi") null allReservations;
 
   # dynamic leases start here, so a new reservation (below it) can't collide with an address already leased
   poolStart = 100;
@@ -33,14 +32,19 @@ in {
   flake.modules.nixos.router = { config, pkgs, lib, ... }: {
     networking.hostName = "router";
 
-    # a reservation's redirect zone would shadow a proxy record with the same name
-    assertions = [{
-      assertion = lib.intersectLists proxyNames reservationNames == [];
-      message = "microvm proxy names can't be reservation hostnames: ${toString (lib.intersectLists proxyNames reservationNames)}";
-    }] ++ map (reservation: {
+    assertions = map (reservation: {
       assertion = hostPart reservation.ip-address < poolStart;
       message = "reservation ${reservation.hostname} (${reservation.ip-address}) must be below the DHCP pool (.${toString poolStart})";
-    }) allReservations;
+    }) allReservations ++ [
+      {
+        assertion = clusterVip != null;
+        message = "the 'cluster' reservation (floating VIP for wildcard DNS) is missing from flake.networks";
+      }
+      {
+        assertion = unifiReservation != null;
+        message = "the 'unifi' reservation (UniFi device VIP) is missing from flake.networks";
+      }
+    ];
 
     imports = with inputs.self.modules.nixos; [
       common
@@ -308,6 +312,7 @@ in {
           option-data = [
             { name = "routers"; data = "10.1.${id}.1"; }
             { name = "domain-name-servers"; data = "10.1.${id}.1"; }
+            { name = "domain-name"; data = config.networking.domain; } # search domain so the bare "unifi" resolves
           ];
         }) networks;
       };
@@ -340,16 +345,20 @@ in {
           private-domain = config.networking.domain;
 
           local-zone = [
-            "${config.networking.domain} typetransparent"
+            "${config.networking.domain} redirect"
+            "router.${config.networking.domain} redirect"
+            "unifi static" # bare hostname: unadopted UniFi devices default to informing http://unifi:8080/inform
           ] ++ map (reservation: "${reservation.hostname}.${config.networking.domain} redirect") allReservations;
 
           local-data = [
             ''"router.${config.networking.domain} IN A 10.1.10.1"'' # TODO: 10.1.10.${id}.1?
+            ''"${config.networking.domain} IN A ${clusterVip.ip-address}"'' # the wildcard target
+
+            # bare "unifi" at the root, so it resolves even without the DHCP search domain
+            ''"unifi IN A ${unifiReservation.ip-address}"''
           ] ++ map (reservation:
             ''"${reservation.hostname}.${config.networking.domain} IN A ${reservation.ip-address}"''
-          ) allReservations ++ map (name:
-            ''"${name}.${config.networking.domain} IN A ${proxyAddress}"''
-          ) proxyNames;
+          ) allReservations;
         };
 
         forward-zone = [{

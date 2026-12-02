@@ -41,7 +41,7 @@ in {
       trusted = true;
       dns = true;
       reservations = [
-        { ip-address = "10.1.10.5"; hw-address = "f8:27:2e:0c:02:ef"; hostname = "access-point"; }
+        { ip-address = "10.1.10.5"; hw-address = "6c:63:f8:ae:e3:d7"; hostname = "access-point"; }
         { ip-address = "10.1.10.6"; hw-address = "9c:6b:00:19:ed:ff"; hostname = "server"; }
         { ip-address = "10.1.10.8"; hw-address = "04:7c:16:76:a9:9c"; hostname = "desktop"; }
         { ip-address = "10.1.10.10"; hw-address = "c0:f5:35:f4:95:bd"; hostname = "3d-printer"; }

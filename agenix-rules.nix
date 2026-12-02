@@ -13,7 +13,7 @@ let
       storePath = stripContext (toString p);
       relPath = builtins.substring (builtins.stringLength flakeStorePrefix) (builtins.stringLength storePath) storePath;
     in
-    "./${relPath}";
+    relPath;
 
   collectSecrets = config: extraFn:
     let

@@ -1,5 +1,9 @@
 { inputs, lib, ... }:
 
+# TODO: Declare configuration.yaml, automations_nix.yaml, and Lovelace UI
+# via a K3s ConfigMap and mount them into /config using `subPath` (keeps PV writable for .storage/DB).
+# Mount secrets.yaml separately via sops-nix/agenix K8s Secret. Back up /config/.storage for UI integrations.
+
 let
   pkgs = inputs.nixpkgs.legacyPackages."x86_64-linux";
   name = "home-assistant";
@@ -44,15 +48,18 @@ in {
             env = [{ name = "TZ"; value = "America/Toronto"; }];
             volumeMounts = [{ name = "config"; mountPath = "/config"; }];
           }];
-          volumes = [
-            { name = "config"; hostPath = { path = stateDir; type = "DirectoryOrCreate"; }; }
-          ];
+          volumes = [{
+            name = "config";
+            hostPath = {
+              path = stateDir;
+              type = "DirectoryOrCreate";
+            };
+          }];
         };
       };
     };
   };
 
-  # LAN ingress via k3s's built-in traefik; every *.willmckinnon.com name resolves to the floating VIP.
   flake.modules.nixos.cluster.services.k3s.manifests."${name}-service".content = {
     apiVersion = "v1";
     kind = "Service";
@@ -63,7 +70,6 @@ in {
     };
   };
 
-  # Served over TLS (traefik ACME issues a cert for this host, see tls.nix); port 80 is redirected by the https-redirect IngressRoute.
   flake.modules.nixos.cluster.services.k3s.manifests."${name}-ingress".content = {
     apiVersion = "traefik.io/v1alpha1";
     kind = "IngressRoute";
@@ -72,7 +78,7 @@ in {
       entryPoints = [ "websecure" ];
       routes = [{
         kind = "Rule";
-        match = "Host(\`${name}.willmckinnon.com\`)"; # config.constants.domain
+        match = "Host(\`${name}.willmckinnon.com\`)"; # TODO: config.constants.domain
         services = [{ inherit name port; }];
       }];
     };

@@ -87,6 +87,7 @@ in {
               443 # traefik TLS
               8080 # unifi controller /inform (device VIP)
               8443 # unifi device protocol, TLS (device VIP)
+              1883 # mosquitto (zigbee2mqtt on ha-skyconnect)
             ];
             allowedUDPPorts = [
               3478 # unifi STUN (device VIP)

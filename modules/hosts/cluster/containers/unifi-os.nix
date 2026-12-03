@@ -77,9 +77,6 @@ in {
     };
   };
 
-  # LAN ingress via k3s's built-in traefik; every *.willmckinnon.com name resolves to the floating VIP.
-  # Served over TLS (traefik ACME issues a cert for this host, see tls.nix); port 80 is redirected by the https-redirect IngressRoute.
-  # The route speaks HTTPS upstream and skips certificate verification (self-signed cert, CN=unifi.local)
   flake.modules.nixos.cluster.services.k3s.manifests."${name}-service".content = {
     apiVersion = "v1";
     kind = "Service";
@@ -90,7 +87,7 @@ in {
     };
   };
 
-  # Device-facing load balancer for UniFi hardware: the only ports devices need.
+  # Device-facing load balancer for UniFi hardware
   # k3s's service-lb (klipper-lb) forwards both TCP and UDP; its svclb pod is
   # pinned to the node hosting the unifi pod, and the keepalived VIP (unifiIP
   # in cluster.nix, vrid 2) follows that same node.

@@ -15,14 +15,6 @@
             name = "${reservation.hostname}";
             value = { inherit HostName User; };
           }
-          {
-            # TODO: collector pattern instead?
-            name = "${reservation.hostname}-boot";
-            value = {
-              inherit HostName User;
-              Port = config.constants.sshBootPort;
-            };
-          }
         ]) net.reservations)
         (builtins.attrValues inputs.self.networks)
       ) // {

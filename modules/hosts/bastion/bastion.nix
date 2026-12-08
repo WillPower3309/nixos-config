@@ -110,48 +110,40 @@ in
         });
       };
 
-      nginx.virtualHosts = {
-        "_" = {
-          default = true;
-          rejectSSL = true;
-          locations."/".return = "444"; # nginx code: closes with no response
-        };
-        "${config.networking.fqdn}" = {
-          forceSSL = true;
-          useACMEHost = config.networking.fqdn;
-
-          locations."/" = {
-            proxyPass = "http://${config.constants.loopbackAddr}:32400";
-            proxyWebsockets = true;
+      nginx = {
+        httpConfig = ''
+          # per-IP request rate limit; protects from scan/abuse load
+          limit_req_zone $binary_remote_addr zone=plex:10m rate=10r/s;
+        '';
+        virtualHosts = {
+          "_" = {
+            default = true;
+            rejectSSL = true;
+            locations."/".return = "444"; # nginx code: closes with no response
+          };
+          "${config.networking.fqdn}" = {
+            forceSSL = true;
+            useACMEHost = config.networking.fqdn;
 
             extraConfig = ''
-              client_max_body_size 100M;
-              proxy_buffering off;
-              proxy_request_buffering off;
-
-              proxy_read_timeout 3600s;
-              proxy_send_timeout 3600s;
+              limit_req zone=plex burst=20 nodelay;
+              limit_req_status 429;
             '';
-          };
-        };
-      };
 
-      fail2ban = {
-        enable = true;
-        maxretry = 2;
-        bantime = "24h";
-        bantime-increment = {
-          enable = true;
-          multipliers = "1 2 4 8 16 32 64";
-          overalljails = true;
-        };
-        jails.nginx-plex-auth.settings = {
-          enabled = true;
-          filter = "nginx-http-auth";
-          port = "http,https";
-          logPath = "/var/log/nginx/access.log";
-          findtime = 600;
-          bantime = 3600;
+            locations."/" = {
+              proxyPass = "http://${config.constants.loopbackAddr}:32400";
+              proxyWebsockets = true;
+
+              extraConfig = ''
+                client_max_body_size 100M;
+                proxy_buffering off;
+                proxy_request_buffering off;
+
+                proxy_read_timeout 3600s;
+                proxy_send_timeout 3600s;
+              '';
+            };
+          };
         };
       };
     };

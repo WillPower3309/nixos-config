@@ -42,8 +42,9 @@
       };
 
       # TODO: don't use root user, use diff key?
+      # TODO: use bastion's FQDN
       autossh.sessions = [{
-        extraArguments = "-nNT -o ServerAliveInterval=10 -o ServerAliveCountMax=2 -o StrictHostKeyChecking=accept-new -R ${toString plexPort}:localhost:${toString plexPort} root@bastion.${config.networking.domain} -i ${config.constants.persistentDir}/etc/ssh/ssh_host_ed25519_key -p 2222";
+        extraArguments = "-nNT -o ServerAliveInterval=10 -o ServerAliveCountMax=2 -o StrictHostKeyChecking=accept-new -R ${toString plexPort}:localhost:${toString plexPort} root@192.168.100.1 -i ${config.constants.persistentDir}/etc/ssh/ssh_host_ed25519_key";
         name = "plex-tunnel";
         user = "root";
       }];

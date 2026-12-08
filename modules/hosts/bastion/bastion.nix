@@ -1,7 +1,6 @@
 { inputs, lib, ... }:
 
-# TODO: headscale, ssh only over headscale, create restricted plex tunnel user
-
+# TODO: headscale, create restricted plex tunnel user
 let
   hostName = "bastion";
   authorizedKey = builtins.readFile ../../features/ssh-client/id_ed25519.pub;
@@ -38,7 +37,12 @@ in
       inherit hostName;
       domain = config.constants.domain;
       useDHCP = lib.mkForce false;
-      firewall.allowedUDPPorts = [ 4242 ];
+      firewall = {
+        allowedTCPPorts = lib.mkForce [ 443 ]; # disable all TCP ports except 443 (HTTPS)
+        allowedUDPPorts = [ 4242 ];
+        # TODO: use headscale interface once nebula is replaced with headscale
+        interfaces."nebula.home".allowedTCPPorts = config.services.openssh.ports; # SSH only through mesh VPN
+      };
     };
 
     security.acme.certs."${config.networking.fqdn}".domain = lib.mkForce config.networking.fqdn;
@@ -92,8 +96,6 @@ in
         };
       };
 
-      openssh.ports = lib.mkForce [ 2222 ];
-
       nebula.networks.home = {
         enable = true;
         isLighthouse = true;
@@ -101,6 +103,11 @@ in
         cert = config.age.secrets.lighthouseNebulaCert.path; # lighthouse.crt
         key = config.age.secrets.lighthouseNebulaKey.path; # lighthouse.key
         ca = config.age.secrets.nebulaCaCert.path; # ca.crt
+        firewall.inbound = lib.lists.forEach config.networking.firewall.interfaces."nebula.home".allowedTCPPorts (port: {
+          inherit port;
+          proto = "tcp";
+          host = "any";
+        });
       };
 
       nginx.virtualHosts = {

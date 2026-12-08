@@ -25,11 +25,6 @@
       recommendedProxySettings = true;
       recommendedTlsSettings = true;
       recommendedGzipSettings = true;
-
-      virtualHosts."${domainName}" = {
-        locations."/".return = 403;
-        default = true;
-      };
     };
 
     environment.persistence."${config.constants.persistentDir}".directories = [
@@ -38,6 +33,6 @@
 
     users.groups.acme.members = [ "nginx" ];
 
-    networking.firewall.allowedTCPPorts = [ 80 443 ];
+    networking.firewall.allowedTCPPorts = [ 80 443 ]; # TODO: remove 80?
   };
 }

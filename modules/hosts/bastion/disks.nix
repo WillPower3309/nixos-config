@@ -1,7 +1,7 @@
 { inputs, ... }:
 
 {
-  flake.modules.nixos.lighthouse = {
+  flake.modules.nixos.bastion = {
     imports = [ inputs.disko.nixosModules.disko ];
 
     disko.devices = {

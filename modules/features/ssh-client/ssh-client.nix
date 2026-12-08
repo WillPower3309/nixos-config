@@ -18,8 +18,8 @@
         ]) net.reservations)
         (builtins.attrValues inputs.self.networks)
       ) // {
-        "lighthouse" = {
-          HostName = "lighthouse.${config.constants.domain}";
+        "bastion" = {
+          HostName = "bastion.${config.constants.domain}";
           User = "root";
           Port = 2222;
         };

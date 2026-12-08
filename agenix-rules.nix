@@ -29,7 +29,7 @@ let
 
   allSecrets = builtins.concatLists (
     map (name: collectSecrets (builtins.getAttr name nixosConfigs) (_: {
-      key = flakeConfig.lib.hostPubKey name;
+      key = (builtins.readFile nixosConfigs.${name}.config.environment.etc."ssh/ssh_host_ed25519_key.pub".source);
     })) (builtins.attrNames nixosConfigs)
     ++ map (name: collectSecrets (builtins.getAttr name homeConfigs) (_: { })) (builtins.attrNames homeConfigs)
   );

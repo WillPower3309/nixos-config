@@ -347,6 +347,7 @@ in {
           local-zone = [
             "${config.networking.domain} redirect"
             "router.${config.networking.domain} redirect"
+            "bastion.${config.networking.domain} transparent" # publicly hosted, use public DNS
             "unifi static" # bare hostname: unadopted UniFi devices default to informing http://unifi:8080/inform
           ] ++ map (reservation: "${reservation.hostname}.${config.networking.domain} redirect") allReservations;
 

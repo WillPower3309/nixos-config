@@ -7,7 +7,7 @@ in
 {
   flake.nixosConfigurations = inputs.self.lib.mkNixos "x86_64-linux" "server";
 
-  flake.modules.nixos.server = { config, pkgs, lib, ... }: {
+  flake.modules.nixos.server = { config, lib, ... }: {
     networking.hostName = "server";
 
     imports = with inputs.self.modules.nixos; [
@@ -40,16 +40,11 @@ in
       # TODO: secrets? different host key?
       initrd = {
         kernelModules = [ "igc" ];  # intel ethernet controller
-        systemd = {
-          users.root.shell = "${pkgs.util-linux}/bin/nologin"; # block interactive shell access
-          storePaths = [ config.boot.initrd.systemd.users.root.shell ];
-        };
-
         network = {
           enable = true;
           ssh = {
             enable = true;
-            port = config.constants.sshBootPort;
+            port = 2222;
             authorizedKeys = lib.map (
               key: "command=\"/bin/systemd-tty-ask-password-agent\",restrict,pty ${key}"
             ) config.users.users.root.openssh.authorizedKeys.keys;

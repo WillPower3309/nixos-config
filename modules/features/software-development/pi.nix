@@ -6,7 +6,7 @@
       enable = true;
       settings = {
         defaultProvider = "llama-cpp";
-        defaultModel = "qwen3.8";
+        defaultModel = "qwen4";
       };
       context = ''
         # Environment: NixOS
@@ -19,7 +19,7 @@
         apiKey = config.programs.pi-coding-agent.settings.defaultProvider;
         models = [{
           id = config.programs.pi-coding-agent.settings.defaultModel;
-          contextWindow = 64000;
+          contextWindow = 122880;
         }];
       };
     };

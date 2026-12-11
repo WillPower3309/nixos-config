@@ -45,34 +45,27 @@
       settings = {
         host = "0.0.0.0";
         models-preset = (pkgs.formats.ini { }).generate "llama-models.ini" {
-          "qwen3.8" = {
-            hf-repo = "unsloth/Qwen3.8-27B-GGUF";
-            hf-file = "Qwen3.8-27B-UD-Q4_K_M.gguf";
-            alias = "qwen3.8";
+          "qwen4" = {
+            hf-repo = "unsloth/Qwen4-35B-A3B-GGUF:UD-IQ4_XS";
+            alias = "qwen4";
           };
         };
 
         sleep-idle-seconds = 300;
-
-        gpu-layers = "-1";
-        ctx-size = 64000;
-
+        n-gpu-layers = "-1";
+        n-cpu-moe = 0;
+        ctx-size = 122880;
+        parallel = 1; # Gives all of the context to the active coding session
         flash-attn = "on";
-        cache-type-k = "q4_0";
-        cache-type-v = "q4_0";
-
+        cache-type-k = "q8_0";
+        cache-type-v = "q8_0";
+        override-tensor = "per_layer_token_embd=CPU";
         spec-type = "draft-mtp";
         spec-draft-n-max = 2;
-
-        reasoning-effort = "medium";
-
-        ubatch-size = 1024;
-        batch-size = 1024;
-
-        temperature = 1.0;
+        temp = 1.0;
         top-p = 0.95;
         top-k = 20;
-        min-p = 0.05;
+        min-p = 0.0;
         repeat-penalty = 1.0;
         presence-penalty = 0.0;
       };

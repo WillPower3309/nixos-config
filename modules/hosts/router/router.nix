@@ -367,8 +367,8 @@ in {
           forward-first = false;
           forward-tls-upstream = true;
           forward-addr = [
-            "194.242.2.6@853#family.dns.mullvad.net"
-            "194.242.2.4@853#base.dns.mullvad.net"
+            "9.9.9.9@853#dns.quad9.net"
+            "149.112.112.112@853#dns.quad9.net"
           ];
         }];
       };

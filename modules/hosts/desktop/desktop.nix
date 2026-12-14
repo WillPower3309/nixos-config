@@ -54,7 +54,7 @@
         sleep-idle-seconds = 300;
         n-gpu-layers = "-1";
         n-cpu-moe = 0;
-        ctx-size = 122880;
+        ctx-size = 64000;
         parallel = 1; # Gives all of the context to the active coding session
         flash-attn = "on";
         cache-type-k = "q8_0";
@@ -90,6 +90,15 @@
           "ROC_ENABLE_PRE_VEGA=0"
         ];
       };
+    };
+
+    # TODO: convert to systemd.mounts as described in https://nixos.wiki/wiki/NFS ?
+    # TODO: move to photography module
+    fileSystems."/mnt/photos" = {
+      device = "10.1.10.6:/photos";
+      fsType = "nfs";
+      # lazy mount, disconnect after 10 minutes
+      options = [ "x-systemd.automount" "noauto" "x-systemd.idle-timeout=600" ];
     };
 
     # find the device.name with `wpctl status` followed by `wpctl inspect <id>`

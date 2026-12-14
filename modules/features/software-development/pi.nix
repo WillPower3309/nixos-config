@@ -19,7 +19,7 @@
         apiKey = config.programs.pi-coding-agent.settings.defaultProvider;
         models = [{
           id = config.programs.pi-coding-agent.settings.defaultModel;
-          contextWindow = 122880;
+          contextWindow = 64000;
         }];
       };
     };

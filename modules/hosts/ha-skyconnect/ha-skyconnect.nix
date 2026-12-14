@@ -3,11 +3,11 @@
 let hostName = "ha-skyconnect"; in {
   flake.nixosConfigurations = inputs.self.lib.mkNixos "aarch64-linux" hostName;
 
-#  flake.networks."30".reservations = [{
- #   ip-address = "10.1.30.2";
-  #  hostname = hostName;
-  #  hw-address = "";
-  #}];
+  flake.networks."30".reservations = [{
+    ip-address = "10.1.10.12";
+    hostname = hostName;
+    hw-address = "d8:3a:dd:4b:ed:01";
+  }];
 
   flake.modules.nixos.${hostName} = { config, ... }: {
     imports = with inputs.self.modules.nixos; [
@@ -48,8 +48,8 @@ let hostName = "ha-skyconnect"; in {
       enable = true;
 
       settings = {
-        homeassistant.enabled = true;
         permit_join = false; # should be toggled in web ui when devices need to be connected
+        homeassistant.enabled = true;
 
         mqtt = {
           base_topic = "zigbee2mqtt";
@@ -58,10 +58,11 @@ let hostName = "ha-skyconnect"; in {
           # password = "your_mqtt_password";
         };
 
-        serial.port = "/dev/ttyACM0"; # TODO
+        serial.port = "/dev/ttyUSB0";
 
         # Enables the local web interface
         frontend = {
+          enabled = true;
           port = 8080;
           host = "0.0.0.0";
         };

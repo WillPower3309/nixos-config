@@ -1,5 +1,9 @@
 { inputs, lib, ... }:
 
+# NOTE: on a fresh install, need to configure reverse proxy access in Settings > System > Network > HTTP server
+# - enable "Trust X-Forwarded-For"
+# - add `10.42.0.0/16` (the k3s cidr) to "Trusted proxies"
+
 let
   pkgs = inputs.nixpkgs.legacyPackages."x86_64-linux";
   name = "home-assistant";
@@ -22,44 +26,89 @@ let
     '';
 
     "automations.yaml" = ''
-    - alias: "Lights: Dynamic Day/Night Brightness"
-      id: dynamic_day_night_brightness
-      mode: parallel
-      trigger:
-        - platform: time
-          at: "07:00:00"
-        - platform: time
-          at: "21:00:00"
-        - platform: event
-          event_type: state_changed
-      variables:
-        target_brightness: "{{ 80 if 7 <= now().hour < 21 else 30 }}"
-        # If triggered by a light turning on, target just that light; otherwise, target all currently ON lights
-        target_lights: >
-          {% if trigger.platform == 'event' %}
-            {{ [trigger.event.data.entity_id] }}
-          {% else %}
-            {{ states.light | selectattr('state', 'eq', 'on') | map(attribute='entity_id') | list }}
-          {% endif %}
-      condition:
-        - condition: template
-          value_template: >
-            {% if trigger.platform == 'event' %}
-              {{ trigger.event.data.entity_id.startswith('light.')
-                 and trigger.event.data.old_state is not none
-                 and trigger.event.data.new_state is not none
-                 and trigger.event.data.old_state.state == 'off'
-                 and trigger.event.data.new_state.state == 'on' }}
+      - alias: "Lights: Dynamic Day/Night Brightness and Temperature"
+        id: dynamic_day_night_brightness_temperature
+        mode: parallel
+        triggers:
+          - trigger: time
+            at: "07:00:00"
+          - trigger: time
+            at: "21:00:00"
+          - trigger: template
+            id: light_on
+            value_template: >
+              {{ states.light
+                 | selectattr('state', 'eq', 'on')
+                 | rejectattr('attributes.entity_id', 'defined')
+                 | list | count }}
+        variables:
+          is_day: "{{ 7 <= now().hour < 21 }}"
+          target_brightness: "{{ 85 if is_day else 30 }}"
+          target_temperature: "{{ 2700 if is_day else 2200 }}"
+          target_lights: >
+            {% if trigger.id == 'light_on' %}
+              {{ [trigger.entity_id] }}
             {% else %}
-              {{ target_lights | count > 0 }}
+              {{ states.light
+                 | selectattr('state', 'eq', 'on')
+                 | rejectattr('attributes.entity_id', 'defined')
+                 | map(attribute='entity_id') | list }}
             {% endif %}
-      action:
-        - service: light.turn_on
-          target:
-            entity_id: "{{ target_lights }}"
-          data:
-            brightness_pct: "{{ target_brightness }}"
-            transition: "{{ 0 if trigger.platform == 'event' else 5 }}"
+        conditions:
+          - condition: template
+            value_template: >
+              {% if trigger.id == 'light_on' %}
+                {{ trigger.to_state is not none
+                   and trigger.from_state is not none
+                   and trigger.from_state.state == 'off'
+                   and trigger.to_state.state == 'on' }}
+              {% else %}
+                {{ target_lights | count > 0 }}
+              {% endif %}
+        actions:
+          - action: light.turn_on
+            target:
+              entity_id: "{{ target_lights }}"
+            data:
+              brightness_pct: "{{ target_brightness }}"
+              color_temp_kelvin: "{{ target_temperature }}"
+              transition: "{{ 0 if trigger.id == 'light_on' else 5 }}"
+
+      - alias: "Nightside Table Remote: Toggle Bedroom Lights"
+        description: "Triggers 'Toggle Area Lights' script with bedroom target_area"
+        triggers:
+          - trigger: mqtt
+            topic: "zigbee2mqtt/Nightside Table Remote/action"
+            payload: "on"
+          - trigger: mqtt
+            topic: "zigbee2mqtt/Nightside Table Remote/action"
+            payload: "off"
+        actions:
+          - action: script.toggle_area_lights
+            data:
+              target_area: bedroom
+
+      - alias: "Kitchen Switch: Toggle Kitchen Lights"
+        description: "Triggers 'Toggle Area Lights' script with kitchen target_area"
+        triggers:
+          - trigger: mqtt
+            topic: "zigbee2mqtt/Kitchen Switch/action"
+            payload: "single"
+        actions:
+          - action: script.toggle_area_lights
+            data:
+              target_area: kitchen
+
+      - alias: "Living Room Switch: Toggle Living Room Lights"
+        description: "Triggers 'Toggle Area Lights' script with living_room target_area"
+        triggers:
+          - trigger: mqtt
+            topic: "zigbee2mqtt/Living Room Switch/action"
+            payload: "single"
+        actions:
+          - action: script.toggle_area_lights
+            data:
+              target_area: living_room
     '';
 
     "scripts.yaml" = ''
@@ -99,6 +148,8 @@ in {
       selector.matchLabels.app = name;
       template = {
         metadata.labels.app = name;
+        # changing configFiles rewrites this annotation, forcing a rollout (subPath mounts never update in-place)
+        metadata.annotations."home-assistant/config-hash" = builtins.hashString "sha256" (builtins.toJSON configFiles);
         spec = {
           # pinned to node0: the state lives on node0's disk (until ceph)
           affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms = [{

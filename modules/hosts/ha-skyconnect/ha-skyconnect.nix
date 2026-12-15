@@ -68,6 +68,7 @@ let hostName = "ha-skyconnect"; in {
             port = 8080;
             host = config.constants.loopbackAddr;
           };
+          advanced.channel = 25; # to prevent 2.4 GHz wifi AP interference
         };
       };
 

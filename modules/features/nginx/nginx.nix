@@ -2,7 +2,6 @@
 
 {
   flake.modules.nixos.nginx = { config, ... }: let
-    domainName = config.networking.fqdn;
     acmeDataDir = "/var/lib/acme";
 
   in {
@@ -16,7 +15,7 @@
         dnsProvider = "cloudflare";
       };
 
-      certs."${domainName}".domain = "*.${domainName}";
+      certs.${config.networking.fqdn}.domain = config.networking.fqdn;
     };
 
     services.nginx = {
@@ -25,7 +24,14 @@
       recommendedProxySettings = true;
       recommendedTlsSettings = true;
       recommendedGzipSettings = true;
+
+      virtualHosts."_" = {
+        default = true;
+        rejectSSL = true;
+        locations."/".return = "444"; # nginx code: closes with no response
+      };
     };
+
 
     environment.persistence."${config.constants.persistentDir}".directories = [
       { directory = acmeDataDir; user = "acme"; group = "acme"; }
@@ -33,6 +39,6 @@
 
     users.groups.acme.members = [ "nginx" ];
 
-    networking.firewall.allowedTCPPorts = [ 80 443 ]; # TODO: remove 80?
+    networking.firewall.allowedTCPPorts = [ 80 443 ];
   };
 }

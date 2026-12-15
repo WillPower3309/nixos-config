@@ -45,8 +45,6 @@ in
       };
     };
 
-    security.acme.certs."${config.networking.fqdn}".domain = lib.mkForce config.networking.fqdn;
-
     age.secrets = {
       nebulaCaCert = {
         file = ../../features/nebula/nebulaCaCert.age;
@@ -115,34 +113,27 @@ in
           # per-IP request rate limit; protects from scan/abuse load
           limit_req_zone $binary_remote_addr zone=plex:10m rate=10r/s;
         '';
-        virtualHosts = {
-          "_" = {
-            default = true;
-            rejectSSL = true;
-            locations."/".return = "444"; # nginx code: closes with no response
-          };
-          "${config.networking.fqdn}" = {
-            forceSSL = true;
-            useACMEHost = config.networking.fqdn;
+        virtualHosts."${config.networking.fqdn}" = {
+          forceSSL = true;
+          useACMEHost = config.networking.fqdn;
+
+          extraConfig = ''
+            limit_req zone=plex burst=20 nodelay;
+            limit_req_status 429;
+          '';
+
+          locations."/" = {
+            proxyPass = "http://${config.constants.loopbackAddr}:32400";
+            proxyWebsockets = true;
 
             extraConfig = ''
-              limit_req zone=plex burst=20 nodelay;
-              limit_req_status 429;
+              client_max_body_size 100M;
+              proxy_buffering off;
+              proxy_request_buffering off;
+
+              proxy_read_timeout 3600s;
+              proxy_send_timeout 3600s;
             '';
-
-            locations."/" = {
-              proxyPass = "http://${config.constants.loopbackAddr}:32400";
-              proxyWebsockets = true;
-
-              extraConfig = ''
-                client_max_body_size 100M;
-                proxy_buffering off;
-                proxy_request_buffering off;
-
-                proxy_read_timeout 3600s;
-                proxy_send_timeout 3600s;
-              '';
-            };
           };
         };
       };

@@ -29,6 +29,8 @@ in
       torrents
     ];
 
+    security.acme.certs.${config.networking.fqdn}.domain = lib.mkForce "*.${config.networking.fqdn}";
+
     boot = {
       lanzaboote.enable = false;
       zfs.forceImportRoot = false;

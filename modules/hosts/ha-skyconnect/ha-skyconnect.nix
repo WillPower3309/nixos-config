@@ -14,6 +14,7 @@ let hostName = "ha-skyconnect"; in {
     imports = with inputs.self.modules.nixos; [
       common
       ssh-server
+      nginx
     ];
 
     powerManagement.cpuFreqGovernor = "powersave";
@@ -22,7 +23,6 @@ let hostName = "ha-skyconnect"; in {
     networking = {
       inherit hostName;
       wireless.enable = false;
-      firewall.allowedTCPPorts = [ config.services.zigbee2mqtt.settings.frontend.port ];
     };
 
     hardware = {
@@ -46,33 +46,46 @@ let hostName = "ha-skyconnect"; in {
       };
     };
 
-    services.zigbee2mqtt = {
-      enable = true;
-      settings = {
-        permit_join = false; # should be toggled in web ui when devices need to be connected
-        homeassistant.enabled = true;
-        mqtt = {
-          base_topic = "zigbee2mqtt";
-          server = "mqtt://mosquitto.${config.constants.domain}:1883";
-          # user = "your_mqtt_username";
-          # password = "your_mqtt_password";
+    # zigbee2mqtt needs access to the SkyConnect serial port (root:dialout 0660)
+    #users.users.zigbee2mqtt.extraGroups = [ "dialout" ];
+
+    services = {
+      zigbee2mqtt = {
+        enable = true;
+        settings = {
+          permit_join = false; # should be toggled in web ui when devices need to be connected
+          homeassistant.enabled = true;
+          mqtt = {
+            base_topic = "zigbee2mqtt";
+            server = "mqtt://mosquitto.${config.constants.domain}:1883";
+          };
+          serial = {
+            adapter = "ember";
+            port = "/dev/serial/by-id/usb-Nabu_Casa_SkyConnect_v1.0_a6a8d31fa196ed11a888c998a7669f5d-if00-port0";
+          };
+          frontend = {
+            enabled = true;
+            port = 8080;
+            host = config.constants.loopbackAddr;
+          };
         };
-        serial = {
-          adapter = "ember";
-          port = "/dev/serial/by-id/usb-Nabu_Casa_SkyConnect_v1.0_a6a8d31fa196ed11a888c998a7669f5d-if00-port0";
-        };
-        frontend = {
-          enabled = true;
-          port = 8080;
-          host = "0.0.0.0";
+      };
+
+      nginx.virtualHosts."${config.networking.fqdn}" = {
+        forceSSL = true;
+        useACMEHost = config.networking.fqdn;
+        locations."/" = {
+          proxyPass = "http://${config.services.zigbee2mqtt.settings.frontend.host}:${toString config.services.zigbee2mqtt.settings.frontend.port}";
+          proxyWebsockets = true;
         };
       };
     };
 
-    environment.persistence.${config.constants.persistentDir}.directories = [
-      config.services.zigbee2mqtt.dataDir
-    ];
-
-    environment.etc."ssh/ssh_host_ed25519_key.pub".source = ./ssh_host_ed25519_key.pub;
+    environment = {
+      persistence.${config.constants.persistentDir}.directories = [
+        config.services.zigbee2mqtt.dataDir
+      ];
+      etc."ssh/ssh_host_ed25519_key.pub".source = ./ssh_host_ed25519_key.pub;
+    };
   };
 }

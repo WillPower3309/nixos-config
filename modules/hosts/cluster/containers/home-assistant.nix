@@ -1,16 +1,83 @@
 { inputs, lib, ... }:
 
-# TODO: Declare configuration.yaml, automations_nix.yaml, and Lovelace UI
-# via a K3s ConfigMap and mount them into /config using `subPath` (keeps PV writable for .storage/DB).
-# Mount secrets.yaml separately via sops-nix/agenix K8s Secret. Back up /config/.storage for UI integrations.
-
-# TODO: with declarative config, ensure reverse proxy settings are set: trust x-forwarded-for and trusted proxies = 10.42.0.0/16
-
 let
   pkgs = inputs.nixpkgs.legacyPackages."x86_64-linux";
   name = "home-assistant";
   port = 8123;
   stateDir = "/var/lib/workloads/${name}";
+
+  configFiles = {
+    "configuration.yaml" = ''
+
+      # Loads default set of integrations. Do not remove.
+      default_config:
+
+      # Load frontend themes from the themes folder
+      frontend:
+        themes: !include_dir_merge_named themes
+
+      automation: !include automations.yaml
+      script: !include scripts.yaml
+      scene: !include scenes.yaml
+    '';
+
+    "automations.yaml" = ''
+    - alias: "Lights: Dynamic Day/Night Brightness"
+      id: dynamic_day_night_brightness
+      mode: parallel
+      trigger:
+        - platform: time
+          at: "07:00:00"
+        - platform: time
+          at: "21:00:00"
+        - platform: event
+          event_type: state_changed
+      variables:
+        target_brightness: "{{ 80 if 7 <= now().hour < 21 else 30 }}"
+        # If triggered by a light turning on, target just that light; otherwise, target all currently ON lights
+        target_lights: >
+          {% if trigger.platform == 'event' %}
+            {{ [trigger.event.data.entity_id] }}
+          {% else %}
+            {{ states.light | selectattr('state', 'eq', 'on') | map(attribute='entity_id') | list }}
+          {% endif %}
+      condition:
+        - condition: template
+          value_template: >
+            {% if trigger.platform == 'event' %}
+              {{ trigger.event.data.entity_id.startswith('light.')
+                 and trigger.event.data.old_state is not none
+                 and trigger.event.data.new_state is not none
+                 and trigger.event.data.old_state.state == 'off'
+                 and trigger.event.data.new_state.state == 'on' }}
+            {% else %}
+              {{ target_lights | count > 0 }}
+            {% endif %}
+      action:
+        - service: light.turn_on
+          target:
+            entity_id: "{{ target_lights }}"
+          data:
+            brightness_pct: "{{ target_brightness }}"
+            transition: "{{ 0 if trigger.platform == 'event' else 5 }}"
+    '';
+
+    "scripts.yaml" = ''
+      toggle_area_lights:
+        alias: "Toggle Area Lights"
+        fields:
+          target_area:
+            name: "Target Area"
+            description: "The Area ID of the room to toggle"
+            required: true
+            selector:
+              area:
+        sequence:
+          - service: light.toggle
+            target:
+              area_id: "{{ target_area }}"
+    '';
+  };
 
   image = pkgs.dockerTools.pullImage {
     imageName = "ghcr.io/home-assistant/home-assistant";
@@ -48,18 +115,35 @@ in {
             imagePullPolicy = "IfNotPresent";
             ports = [{ containerPort = port; }];
             env = [{ name = "TZ"; value = "America/Toronto"; }];
-            volumeMounts = [{ name = "config"; mountPath = "/config"; }];
+            volumeMounts = [
+              { name = "config"; mountPath = "/config"; }
+            ] ++ lib.mapAttrsToList (file: _: {
+              name = "config-files";
+              mountPath = "/config/${file}";
+              subPath = file;
+              readOnly = true;
+            }) configFiles;
           }];
-          volumes = [{
-            name = "config";
-            hostPath = {
-              path = stateDir;
-              type = "DirectoryOrCreate";
-            };
-          }];
+          volumes = [
+            {
+              name = "config";
+              hostPath = {
+                path = stateDir;
+                type = "DirectoryOrCreate";
+              };
+            }
+            { name = "config-files"; configMap.name = name; }
+          ];
         };
       };
     };
+  };
+
+  flake.modules.nixos.cluster.services.k3s.manifests."${name}-config".content = {
+    apiVersion = "v1";
+    kind = "ConfigMap";
+    metadata = { inherit name; namespace = "default"; };
+    data = configFiles;
   };
 
   flake.modules.nixos.cluster.services.k3s.manifests."${name}-service".content = {

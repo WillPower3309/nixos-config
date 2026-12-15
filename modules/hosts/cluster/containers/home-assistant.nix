@@ -4,6 +4,8 @@
 # via a K3s ConfigMap and mount them into /config using `subPath` (keeps PV writable for .storage/DB).
 # Mount secrets.yaml separately via sops-nix/agenix K8s Secret. Back up /config/.storage for UI integrations.
 
+# TODO: with declarative config, ensure reverse proxy settings are set: trust x-forwarded-for and trusted proxies = 10.42.0.0/16
+
 let
   pkgs = inputs.nixpkgs.legacyPackages."x86_64-linux";
   name = "home-assistant";

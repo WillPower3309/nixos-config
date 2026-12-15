@@ -87,7 +87,7 @@ in {
               443 # traefik TLS
               8080 # unifi controller /inform (device VIP)
               8443 # unifi device protocol, TLS (device VIP)
-              1883 # mosquitto (zigbee2mqtt on ha-skyconnect)
+              1883 # mosquitto for home assistant MQTT
             ];
             allowedUDPPorts = [
               3478 # unifi STUN (device VIP)
@@ -185,6 +185,16 @@ in {
         gracefulNodeShutdown.enable = true;
 
         manifests = {
+          # systemd-resolved runs on loopback, which CoreDNS can't reach, making K3s
+          # fallback to public DNS. Override the DNS to point to the router's DNS
+          coredns-custom = {
+            content = {
+              apiVersion = "v1";
+              kind = "ConfigMap";
+              metadata = { name = "coredns-custom"; namespace = "kube-system"; };
+              data."lan-dns.override" = "forward ${config.constants.domain} 10.1.10.1";
+            };
+          };
           traefik-acme = {
             content = {
               apiVersion = "helm.cattle.io/v1";
@@ -267,6 +277,16 @@ in {
 
     # the nix snapshotter shells out to nix-store; keep it on the k3s service PATH
     systemd.services.k3s.path = [ pkgs.nix ];
+
+    # mosquitto runs as uid/gid 1883 (OCI image `User`), so
+    # the hostPath state dirs it writes to must be owned by that uid/gid.
+    # "Z" recursively chowns existing root-owned files (e.g. mosquitto.db).
+    systemd.tmpfiles.rules = [
+      "d /var/lib/workloads/mosquitto/data 0770 1883 1883 -"
+      "d /var/lib/workloads/mosquitto/log 0770 1883 1883 -"
+      "Z /var/lib/workloads/mosquitto/data 0770 1883 1883"
+      "Z /var/lib/workloads/mosquitto/log 0770 1883 1883"
+    ];
 
     environment = {
       etc."ssh/ssh_host_ed25519_key.pub".source = ./ssh_host_ed25519_key.pub;

@@ -3,12 +3,11 @@
 # TODO: headscale, create restricted plex tunnel user
 let
   hostName = "bastion";
-  authorizedKey = builtins.readFile ../../features/ssh-client/id_ed25519.pub;
 in
 {
   flake.nixosConfigurations = inputs.self.lib.mkNixos "x86_64-linux" hostName;
 
-  flake.modules.nixos.${hostName} = { config, pkgs, lib, ... }: {
+  flake.modules.nixos.${hostName} = { config, lib, ... }: {
     imports = with inputs.self.modules.nixos; [
       common
       ssh-server
@@ -38,12 +37,14 @@ in
       domain = config.constants.domain;
       useDHCP = lib.mkForce false;
       firewall = {
-        allowedTCPPorts = lib.mkForce [ 443 ]; # disable all TCP ports except 443 (HTTPS)
-        allowedUDPPorts = [ 4242 ];
+        allowedTCPPorts = lib.mkForce [ 80 443 ]; # disable all TCP ports except 80 & 443 (HTTPS)
+        allowedUDPPorts = [ 4242 3478 ]; # headscale STUN
         # TODO: use headscale interface once nebula is replaced with headscale
         interfaces."nebula.home".allowedTCPPorts = config.services.openssh.ports; # SSH only through mesh VPN
       };
     };
+
+    security.acme.certs.${config.networking.domain}.domain = "*.${config.networking.domain}";
 
     age.secrets = {
       nebulaCaCert = {
@@ -67,7 +68,7 @@ in
       (builtins.readFile ../server/ssh_host_ed25519_key.pub)
     ];
 
-    services = {
+    services = let headscaleFQDN = "tailscale.${config.networking.domain}"; in {
       qemuGuest.enable = true;
 
       # Based on https://github.com/canonical/cloud-init/blob/main/config/cloud.cfg.tmpl
@@ -108,34 +109,63 @@ in
         });
       };
 
-      nginx = {
-        httpConfig = ''
-          # per-IP request rate limit; protects from scan/abuse load
-          limit_req_zone $binary_remote_addr zone=plex:10m rate=10r/s;
-        '';
-        virtualHosts."${config.networking.fqdn}" = {
-          forceSSL = true;
-          useACMEHost = config.networking.fqdn;
-
-          extraConfig = ''
-            limit_req zone=plex burst=20 nodelay;
-            limit_req_status 429;
-          '';
-
-          locations."/" = {
-            proxyPass = "http://${config.constants.loopbackAddr}:32400";
-            proxyWebsockets = true;
-
-            extraConfig = ''
-              client_max_body_size 100M;
-              proxy_buffering off;
-              proxy_request_buffering off;
-
-              proxy_read_timeout 3600s;
-              proxy_send_timeout 3600s;
-            '';
+      headscale = {
+        enable = true;
+        address = config.constants.loopbackAddr;
+        port = 8080;
+        settings = {
+          server_url = "https://${headscaleFQDN}";
+          dns = {
+            magic_dns = false;
+            nameservers.global = [ "1.1.1.1" ]; # TODO: make nameservers constant
           };
         };
+      };
+
+      nginx = {
+        virtualHosts = {
+          ${headscaleFQDN} = {
+            forceSSL = true;
+            useACMEHost = config.networking.domain;
+            locations = {
+              "/" = {
+                proxyPass = "http://${config.constants.loopbackAddr}:${toString config.services.headscale.port}";
+                proxyWebsockets = true;
+              };
+              "/metrics".return = "403";
+              "/api/v1/docs".return = "403";
+              "/api/v1/openapi.yaml".return = "403";
+            };
+          };
+
+          ${config.networking.fqdn} = {
+            forceSSL = true;
+            useACMEHost = config.networking.fqdn;
+            locations."/" = {
+              proxyPass = "http://${config.constants.loopbackAddr}:32400";
+              proxyWebsockets = true;
+
+              extraConfig = ''
+                client_max_body_size 100M;
+                proxy_buffering off;
+                proxy_request_buffering off;
+              '';
+            };
+          };
+        };
+      };
+
+      fail2ban = let maxretry = 5; in {
+        inherit maxretry;
+        enable = true;
+        bantime = "1h";
+        jails = lib.genAttrs [ "nginx-botsearch" "nginx-forbidden" ] (filter: {
+          settings = {
+            inherit filter maxretry;
+            enabled = true;
+            logpath = "/var/log/nginx/error.log";
+          };
+        });
       };
     };
 

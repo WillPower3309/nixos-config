@@ -204,7 +204,6 @@ in {
           interface = id: "${lanInterface}.${id}";
 
           allInterfaces = map interface (builtins.attrNames networks);
-          dnsInterfaces = map interface (builtins.attrNames (lib.filterAttrs (id: net: net.dns) networks));
           internetInterfaces = map interface (builtins.attrNames (lib.filterAttrs (id: net: net.internet) networks));
           trustedInterfaces = map interface (builtins.attrNames (lib.filterAttrs (id: net: net.trusted) networks));
 
@@ -219,10 +218,8 @@ in {
 
               iifname ${fmt allInterfaces} udp dport 67 accept comment "Allow DHCP"
 
-              ${lib.optionalString (dnsInterfaces != []) ''
-                iifname ${fmt dnsInterfaces} udp dport ${dnsPort} accept comment "Allow DNS"
-                iifname ${fmt dnsInterfaces} tcp dport ${dnsPort} accept comment "Allow DNS over TCP"
-              ''}
+              iifname ${fmt allInterfaces} udp dport ${dnsPort} accept comment "Allow DNS"
+              iifname ${fmt allInterfaces} tcp dport ${dnsPort} accept comment "Allow DNS over TCP"
 
               ${lib.optionalString (trustedInterfaces != []) ''
                 iifname ${fmt trustedInterfaces} tcp dport 22 accept comment "Allow SSH"
@@ -317,7 +314,7 @@ in {
         server = {
           interface = [ config.constants.loopbackAddr ] ++ (map (id: "10.1.${id}.1") (builtins.attrNames networks));
           access-control = [ "0.0.0.0/0 refuse" "127.0.0.0/8 allow" ] ++
-            (map (id: "10.1.${id}.0/24 allow") (builtins.attrNames (lib.filterAttrs (id: net: net.dns) networks)));
+            (map (id: "10.1.${id}.0/24 allow") (builtins.attrNames networks));
 
           port = 53;
           hide-identity = true;
@@ -332,28 +329,14 @@ in {
           so-reuseport = true;
           so-rcvbuf = "1m"; # Safe to use with net.core.rmem_max elevated via sysctl
 
-          private-domain = config.networking.domain;
-
-          local-zone = [
-            "${config.networking.domain} typetransparent" # unknown subdomains forward upstream (public DNS)
-            "router.${config.networking.domain} redirect"
-            "bastion.${config.networking.domain} transparent" # publicly hosted, use public DNS
-            "unifi static" # bare hostname: unadopted UniFi devices default to informing http://unifi:8080/inform
-          ] ++ map (reservation: "${reservation.hostname}.${config.networking.domain} redirect") allReservations;
-
+          local-zone = [ "${config.networking.domain} typetransparent" ];
           local-data = [
             ''"router.${config.networking.domain} IN A 10.1.10.1"'' # TODO: 10.1.10.${id}.1?
           ] ++ map (reservation:
             ''"${reservation.hostname}.${config.networking.domain} IN A ${reservation.ip-address}"''
           ) allReservations
-          # extra DNS records: domain null → networking.domain, "" → bare record at the root
           ++ map (record:
-            let
-              fqdn =
-                if record.domain == null then "${record.hostname}.${config.networking.domain}"
-                else if record.domain == "" then record.hostname
-                else "${record.hostname}.${record.domain}";
-            in ''"${fqdn} IN A ${record.ip-address}"''
+            ''"${record.fqdn} IN A ${record.ip-address}"''
           ) allExtraDnsRecords;
         };
 

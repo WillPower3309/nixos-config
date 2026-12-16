@@ -138,6 +138,12 @@ let
     finalImageTag = "stable";
   };
 in {
+  # LAN DNS: served on the cluster VIP via traefik ingress
+  flake.networks."10".extraDnsRecords = [{
+    fqdn = "${name}.willmckinnon.com";
+    ip-address = "10.1.10.20"; # cluster VIP (hosts/cluster/cluster.nix)
+  }];
+
   flake.modules.nixos.cluster.services.k3s.manifests.${name}.content = {
     apiVersion = "apps/v1";
     kind = "Deployment";

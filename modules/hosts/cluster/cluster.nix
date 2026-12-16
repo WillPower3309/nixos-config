@@ -60,10 +60,18 @@ in {
     hw-address = node.lanMacAddress;
   }) nodes;
 
+  flake.networks."10".extraDnsRecords = [{
+    # bare "unifi" at the root, so it resolves even without the DHCP search
+    # domain (unadopted UniFi devices default to informing http://unifi:8080/inform)
+    fqdn = "unifi";
+    ip-address = unifiIP;
+  }];
+
   flake.modules.nixos = lib.mapAttrs (hostName: node: { config, pkgs, lib, ... }: {
     imports = with inputs.self.modules.nixos; [
       common
       ssh-server
+      tailscale
       cluster # the pods (home-assistant.nix, unifi-os.nix) TODO: better name
     ];
 
@@ -82,9 +90,9 @@ in {
         interfaces = {
           "${lanVlanInterface}" = {
             allowedTCPPorts = [
+              80
+              443
               6443 # kubectl from the LAN
-              80  # traefik (redirects to https)
-              443 # traefik TLS
               8080 # unifi controller /inform (device VIP)
               8443 # unifi device protocol, TLS (device VIP)
               1883 # mosquitto for home assistant MQTT

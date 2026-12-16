@@ -9,13 +9,16 @@ let
     };
   };
 
+  dnsRecordType = lib.types.submodule {
+    options = {
+      ip-address = lib.mkOption { type = lib.types.str; };
+      fqdn = lib.mkOption { type = lib.types.str; };
+    };
+  };
+
   networkType = lib.types.submodule {
     options = {
       internet = lib.mkOption {
-        type = lib.types.bool;
-        default = false;
-      };
-      dns = lib.mkOption {
         type = lib.types.bool;
         default = false;
       };
@@ -25,6 +28,10 @@ let
       };
       reservations = lib.mkOption {
         type = lib.types.listOf reservationType;
+        default = [];
+      };
+      extraDnsRecords = lib.mkOption {
+        type = lib.types.listOf dnsRecordType;
         default = [];
       };
     };
@@ -39,7 +46,6 @@ in {
     "10" = {
       internet = true;
       trusted = true;
-      dns = true;
       reservations = [
         { ip-address = "10.1.10.5"; hw-address = "6c:63:f8:ae:e3:d7"; hostname = "access-point"; }
         { ip-address = "10.1.10.6"; hw-address = "9c:6b:00:19:ed:ff"; hostname = "server"; }
@@ -48,10 +54,7 @@ in {
       ];
     };
     # guest
-    "20" = {
-      internet = true;
-      dns = true;
-    };
+    "20" = { internet = true; };
     # iot
     "30" = { };
     # management (TODO: remove this when moved to VMs)

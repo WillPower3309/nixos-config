@@ -16,6 +16,9 @@ let
       # Loads default set of integrations. Do not remove.
       default_config:
 
+      homeassistant:
+        time_zone: America/Toronto
+
       # Load frontend themes from the themes folder
       frontend:
         themes: !include_dir_merge_named themes
@@ -43,7 +46,7 @@ let
                  | list | count }}
         variables:
           is_day: "{{ 7 <= now().hour < 21 }}"
-          target_brightness: "{{ 85 if is_day else 30 }}"
+          target_brightness: "{{ 85 if is_day else 50 }}"
           target_temperature: "{{ 2700 if is_day else 2200 }}"
           target_lights: >
             {% if trigger.id == 'light_on' %}
@@ -60,7 +63,7 @@ let
               {% if trigger.id == 'light_on' %}
                 {{ trigger.to_state is not none
                    and trigger.from_state is not none
-                   and trigger.from_state.state == 'off'
+                   and trigger.from_state.state in ('off', 'unknown', 'unavailable')
                    and trigger.to_state.state == 'on' }}
               {% else %}
                 {{ target_lights | count > 0 }}

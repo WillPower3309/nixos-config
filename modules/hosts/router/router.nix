@@ -15,12 +15,11 @@ let
     (reservations: lib.lists.flatten reservations)
   ];
 
-  # the cluster's floating VIP (features/cluster/vip.nix): wildcard DNS points
-  # every unknown subdomain at it
-  clusterVip = lib.findFirst (reservation: reservation.hostname == "cluster") null allReservations;
-
-  # UniFi device VIP (cluster.nix): target of the unifi A/SRV records
-  unifiReservation = lib.findFirst (reservation: reservation.hostname == "unifi") null allReservations;
+  # DNS-only records (k3s pods, bare hostnames) added by the services that own them
+  allExtraDnsRecords = lib.pipe networks [
+    (networks: lib.mapAttrsToList (_: net: net.extraDnsRecords) networks)
+    (records: lib.lists.flatten records)
+  ];
 
   # dynamic leases start here, so a new reservation (below it) can't collide with an address already leased
   poolStart = 100;
@@ -35,16 +34,7 @@ in {
     assertions = map (reservation: {
       assertion = hostPart reservation.ip-address < poolStart;
       message = "reservation ${reservation.hostname} (${reservation.ip-address}) must be below the DHCP pool (.${toString poolStart})";
-    }) allReservations ++ [
-      {
-        assertion = clusterVip != null;
-        message = "the 'cluster' reservation (floating VIP for wildcard DNS) is missing from flake.networks";
-      }
-      {
-        assertion = unifiReservation != null;
-        message = "the 'unifi' reservation (UniFi device VIP) is missing from flake.networks";
-      }
-    ];
+    }) allReservations;
 
     imports = with inputs.self.modules.nixos; [
       common
@@ -345,7 +335,7 @@ in {
           private-domain = config.networking.domain;
 
           local-zone = [
-            "${config.networking.domain} redirect"
+            "${config.networking.domain} typetransparent" # unknown subdomains forward upstream (public DNS)
             "router.${config.networking.domain} redirect"
             "bastion.${config.networking.domain} transparent" # publicly hosted, use public DNS
             "unifi static" # bare hostname: unadopted UniFi devices default to informing http://unifi:8080/inform
@@ -353,13 +343,18 @@ in {
 
           local-data = [
             ''"router.${config.networking.domain} IN A 10.1.10.1"'' # TODO: 10.1.10.${id}.1?
-            ''"${config.networking.domain} IN A ${clusterVip.ip-address}"'' # the wildcard target
-
-            # bare "unifi" at the root, so it resolves even without the DHCP search domain
-            ''"unifi IN A ${unifiReservation.ip-address}"''
           ] ++ map (reservation:
             ''"${reservation.hostname}.${config.networking.domain} IN A ${reservation.ip-address}"''
-          ) allReservations;
+          ) allReservations
+          # extra DNS records: domain null → networking.domain, "" → bare record at the root
+          ++ map (record:
+            let
+              fqdn =
+                if record.domain == null then "${record.hostname}.${config.networking.domain}"
+                else if record.domain == "" then record.hostname
+                else "${record.hostname}.${record.domain}";
+            in ''"${fqdn} IN A ${record.ip-address}"''
+          ) allExtraDnsRecords;
         };
 
         forward-zone = [{

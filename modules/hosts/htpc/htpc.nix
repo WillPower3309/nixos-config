@@ -88,16 +88,16 @@ let hostName = "htpc"; in {
       group = "root";
       source = "${pkgs.bubblewrap}/bin/bwrap";
     };
-    nixpkgs.overlays = [
-      (final: prev: {
-        bubblewrap = prev.bubblewrap.overrideAttrs (old: {
-          mesonFlags = (old.mesonFlags or [ ]) ++ [ "-Dsupport_setuid=true" ];
-        });
-        buildFHSEnv = prev.buildFHSEnv.override {
-          bubblewrap = "/run/wrappers";
-        };
-      })
-    ];
+#    nixpkgs.overlays = [
+#      (final: prev: {
+#        bubblewrap = prev.bubblewrap.overrideAttrs (old: {
+#          mesonFlags = (old.mesonFlags or [ ]) ++ [ "-Dsupport_setuid=true" ];
+#        });
+#        buildFHSEnv = prev.buildFHSEnv.override {
+#          bubblewrap = "/run/wrappers";
+#        };
+#      })
+#    ];
 
     environment = {
       persistence."${config.constants.persistentDir}".directories = [{

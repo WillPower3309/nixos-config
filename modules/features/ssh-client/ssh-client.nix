@@ -17,14 +17,7 @@
           }
         ]) net.reservations)
         (builtins.attrValues inputs.self.networks)
-      ) // {
-        # bastion has no public SSH, use its mesh VPN IP
-        # TODO: split horizon DNS instead?
-        "bastion.${config.constants.domain}" = {
-          HostName = "192.168.100.1";
-          User = "root";
-        };
-      };
+      );
     };
 
     home = {
@@ -36,3 +29,4 @@
     };
   };
 }
+

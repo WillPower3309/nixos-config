@@ -1,19 +1,19 @@
 { inputs, lib, ... }:
 
-# TODO: headscale, create restricted plex tunnel user
+# TODO: headscale: create restricted plex tunnel user
 let
   hostName = "bastion";
-  authorizedKey = builtins.readFile ../../features/ssh-client/id_ed25519.pub;
 in
 {
   flake.nixosConfigurations = inputs.self.lib.mkNixos "x86_64-linux" hostName;
 
-  flake.modules.nixos.${hostName} = { config, pkgs, lib, ... }: {
+  flake.modules.nixos.${hostName} = { config, lib, pkgs, ... }: {
     imports = with inputs.self.modules.nixos; [
       common
       ssh-server
       nginx
-    ] ++ [ inputs.agenix.nixosModules.age ];
+      tailscale
+    ];
 
     boot = {
       lanzaboote.enable = false;
@@ -38,36 +38,14 @@ in
       domain = config.constants.domain;
       useDHCP = lib.mkForce false;
       firewall = {
-        allowedTCPPorts = lib.mkForce [ 443 ]; # disable all TCP ports except 443 (HTTPS)
-        allowedUDPPorts = [ 4242 ];
-        # TODO: use headscale interface once nebula is replaced with headscale
-        interfaces."nebula.home".allowedTCPPorts = config.services.openssh.ports; # SSH only through mesh VPN
+        allowedTCPPorts = lib.mkForce [ 80 443 ]; # disable all TCP ports except 80 & 443 (HTTPS)
+        interfaces.${config.services.tailscale.interfaceName}.allowedTCPPorts = config.services.openssh.ports; # SSH only through tailscale
       };
     };
 
-    age.secrets = {
-      nebulaCaCert = {
-        file = ../../features/nebula/nebulaCaCert.age;
-        owner = "nebula-home";
-        group = "nebula-home";
-      };
-      lighthouseNebulaCert = {
-        file = ../../features/nebula/lighthouseNebulaCert.age;
-        owner = "nebula-home";
-        group = "nebula-home";
-      };
-      lighthouseNebulaKey = {
-        file = ../../features/nebula/lighthouseNebulaKey.age;
-        owner = "nebula-home";
-        group = "nebula-home";
-      };
-    };
+    security.acme.certs.${config.networking.domain}.domain = "*.${config.networking.domain}";
 
-    users.users.root.openssh.authorizedKeys.keys = [
-      (builtins.readFile ../server/ssh_host_ed25519_key.pub)
-    ];
-
-    services = {
+    services = let headscaleFQDN = "tailscale.${config.networking.domain}"; in {
       qemuGuest.enable = true;
 
       # Based on https://github.com/canonical/cloud-init/blob/main/config/cloud.cfg.tmpl
@@ -84,7 +62,7 @@ in
           ];
           cloud_config_modules = [
             "ssh-import-id" "keyboard" "runcmd" "disable_ec2_metadata"
-            ];
+          ];
           cloud_final_modules = [
             "write_files_deferred" "puppet" "chef" "ansible" "mcollective"
             "salt_minion" "reset_rmc" "scripts_per_once" "scripts_per_boot"
@@ -94,49 +72,88 @@ in
         };
       };
 
-      nebula.networks.home = {
+      headscale = {
         enable = true;
-        isLighthouse = true;
-        isRelay = true;
-        cert = config.age.secrets.lighthouseNebulaCert.path; # lighthouse.crt
-        key = config.age.secrets.lighthouseNebulaKey.path; # lighthouse.key
-        ca = config.age.secrets.nebulaCaCert.path; # ca.crt
-        firewall.inbound = lib.lists.forEach config.networking.firewall.interfaces."nebula.home".allowedTCPPorts (port: {
-          inherit port;
-          proto = "tcp";
-          host = "any";
-        });
+        address = config.constants.loopbackAddr;
+        port = 8080;
+        settings = {
+          server_url = "https://${headscaleFQDN}";
+          dns = let
+            tailnetNodes = {
+              "plex.server" = "100.64.0.1";
+              "syncthing.server" = "100.64.0.1";
+              server  = "100.64.0.1";
+              bastion = "100.64.0.2";
+              desktop  = "100.64.0.3";
+            };
+          in {
+            magic_dns = true;
+            base_domain = "ts.${config.networking.domain}";
+            override_local_dns = false;
+            extra_records = lib.mapAttrsToList (host: ip: {
+              name = "${host}.${config.networking.domain}";
+              type = "A";
+              value = ip;
+            }) tailnetNodes;
+          };
+          # TODO: policy
+        };
       };
 
       nginx = {
-        httpConfig = ''
-          # per-IP request rate limit; protects from scan/abuse load
-          limit_req_zone $binary_remote_addr zone=plex:10m rate=10r/s;
-        '';
-        virtualHosts."${config.networking.fqdn}" = {
-          forceSSL = true;
-          useACMEHost = config.networking.fqdn;
+        virtualHosts = {
+          ${headscaleFQDN} = {
+            forceSSL = true;
+            useACMEHost = config.networking.domain;
+            locations = {
+              "/" = {
+                proxyPass = "http://${config.constants.loopbackAddr}:${toString config.services.headscale.port}";
+                proxyWebsockets = true;
+              };
+              "/metrics".return = "403";
+              "/api/v1/docs".return = "403";
+              "/api/v1/openapi.yaml".return = "403";
+            };
+          };
 
-          extraConfig = ''
-            limit_req zone=plex burst=20 nodelay;
-            limit_req_status 429;
-          '';
+          # TODO: split brain DNS for plex.willmckinnon.com, only need one entry in plex custom server access URLs then
+          ${config.networking.fqdn} = {
+            forceSSL = true;
+            useACMEHost = config.networking.fqdn;
+            locations."/" = {
+              # use `$upstream` to skip DNS resolution at startup, to avoid tailscale / headscale DNS race
+              extraConfig = ''
+                resolver 100.100.100.100 valid=30s;
+                set $upstream "plex.server.willmckinnon.com";
+                proxy_pass http://$upstream;
 
-          locations."/" = {
-            proxyPass = "http://${config.constants.loopbackAddr}:32400";
-            proxyWebsockets = true;
-
-            extraConfig = ''
-              client_max_body_size 100M;
-              proxy_buffering off;
-              proxy_request_buffering off;
-
-              proxy_read_timeout 3600s;
-              proxy_send_timeout 3600s;
-            '';
+                client_max_body_size 100M;
+                proxy_buffering off;
+                proxy_request_buffering off;
+              '';
+              proxyWebsockets = true;
+            };
           };
         };
       };
+
+      fail2ban = let maxretry = 5; in {
+        inherit maxretry;
+        enable = true;
+        bantime = "1h";
+        jails = lib.genAttrs [ "nginx-botsearch" "nginx-forbidden" ] (filter: {
+          settings = {
+            inherit filter maxretry;
+            enabled = true;
+            logpath = "/var/log/nginx/error.log";
+          };
+        });
+      };
+    };
+
+    systemd.services = {
+      tailscaled.after = [ "headscale.service" ];
+      nginx.after = [ "tailscaled.service" ];
     };
 
     # TODO: move to module for servers?
@@ -148,6 +165,15 @@ in
       randomizedDelaySec = "45min";
     };
 
-    environment.etc."ssh/ssh_host_ed25519_key.pub".source = ./ssh_host_ed25519_key.pub;
+    environment = {
+      persistence.${config.constants.persistentDir}.directories = [{
+        directory = "/var/lib/headscale";
+        user = "headscale";
+        group = "headscale";
+        mode = "0750";
+      }];
+      etc."ssh/ssh_host_ed25519_key.pub".source = ./ssh_host_ed25519_key.pub;
+    };
   };
 }
+

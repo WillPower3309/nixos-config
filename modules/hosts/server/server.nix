@@ -13,7 +13,6 @@ in
     imports = with inputs.self.modules.nixos; [
       common
       ssh-server
-      nebula
       syncthing
       arr
       # calibre
@@ -25,9 +24,12 @@ in
       plex
       radicale
       # synapse
+      tailscale
       tandoor
       torrents
     ];
+
+    systemd.services.plex.after = [ "tailscaled.service" ];
 
     security.acme.certs.${config.networking.fqdn}.domain = lib.mkForce "*.${config.networking.fqdn}";
 
@@ -36,9 +38,6 @@ in
       zfs.forceImportRoot = false;
       supportedFilesystems = [ "zfs" ];
 
-      # TODO: get nebula in initrd, good docs:
-      # https://wiki.nixos.org/wiki/Remote_disk_unlocking
-      # https://jyn.dev/remotely-unlocking-an-encrypted-hard-disk
       # TODO: secrets? different host key?
       initrd = {
         kernelModules = [ "igc" ];  # intel ethernet controller

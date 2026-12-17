@@ -11,10 +11,10 @@
       graphical
       android-dev
       bluetooth
-      nebula
       polkit # needed for sway
       power
       syncthing
+      tailscale
       wifi
     ];
 

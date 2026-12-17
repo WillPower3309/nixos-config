@@ -9,9 +9,9 @@
     imports = with inputs.self.modules.nixos; [
       common
       graphical
-      nebula
       polkit
       syncthing
+      tailscale
     ];
 
     boot.initrd = {

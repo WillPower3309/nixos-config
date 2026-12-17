@@ -1,18 +1,19 @@
 { inputs, lib, ... }:
 
-# TODO: headscale, create restricted plex tunnel user
+# TODO: headscale: create restricted plex tunnel user
 let
   hostName = "bastion";
 in
 {
   flake.nixosConfigurations = inputs.self.lib.mkNixos "x86_64-linux" hostName;
 
-  flake.modules.nixos.${hostName} = { config, lib, ... }: {
+  flake.modules.nixos.${hostName} = { config, lib, pkgs, ... }: {
     imports = with inputs.self.modules.nixos; [
       common
       ssh-server
       nginx
-    ] ++ [ inputs.agenix.nixosModules.age ];
+      tailscale
+    ];
 
     boot = {
       lanzaboote.enable = false;
@@ -38,35 +39,12 @@ in
       useDHCP = lib.mkForce false;
       firewall = {
         allowedTCPPorts = lib.mkForce [ 80 443 ]; # disable all TCP ports except 80 & 443 (HTTPS)
-        allowedUDPPorts = [ 4242 3478 ]; # headscale STUN
-        # TODO: use headscale interface once nebula is replaced with headscale
-        interfaces."nebula.home".allowedTCPPorts = config.services.openssh.ports; # SSH only through mesh VPN
+        allowedUDPPorts = [ 3478 ]; # headscale STUN
+        interfaces.${config.services.tailscale.interfaceName}.allowedTCPPorts = config.services.openssh.ports; # SSH only through tailscale
       };
     };
 
     security.acme.certs.${config.networking.domain}.domain = "*.${config.networking.domain}";
-
-    age.secrets = {
-      nebulaCaCert = {
-        file = ../../features/nebula/nebulaCaCert.age;
-        owner = "nebula-home";
-        group = "nebula-home";
-      };
-      lighthouseNebulaCert = {
-        file = ../../features/nebula/lighthouseNebulaCert.age;
-        owner = "nebula-home";
-        group = "nebula-home";
-      };
-      lighthouseNebulaKey = {
-        file = ../../features/nebula/lighthouseNebulaKey.age;
-        owner = "nebula-home";
-        group = "nebula-home";
-      };
-    };
-
-    users.users.root.openssh.authorizedKeys.keys = [
-      (builtins.readFile ../server/ssh_host_ed25519_key.pub)
-    ];
 
     services = let headscaleFQDN = "tailscale.${config.networking.domain}"; in {
       qemuGuest.enable = true;
@@ -85,7 +63,7 @@ in
           ];
           cloud_config_modules = [
             "ssh-import-id" "keyboard" "runcmd" "disable_ec2_metadata"
-            ];
+          ];
           cloud_final_modules = [
             "write_files_deferred" "puppet" "chef" "ansible" "mcollective"
             "salt_minion" "reset_rmc" "scripts_per_once" "scripts_per_boot"
@@ -95,30 +73,29 @@ in
         };
       };
 
-      nebula.networks.home = {
-        enable = true;
-        isLighthouse = true;
-        isRelay = true;
-        cert = config.age.secrets.lighthouseNebulaCert.path; # lighthouse.crt
-        key = config.age.secrets.lighthouseNebulaKey.path; # lighthouse.key
-        ca = config.age.secrets.nebulaCaCert.path; # ca.crt
-        firewall.inbound = lib.lists.forEach config.networking.firewall.interfaces."nebula.home".allowedTCPPorts (port: {
-          inherit port;
-          proto = "tcp";
-          host = "any";
-        });
-      };
-
       headscale = {
         enable = true;
         address = config.constants.loopbackAddr;
         port = 8080;
         settings = {
           server_url = "https://${headscaleFQDN}";
-          dns = {
-            magic_dns = false;
-            nameservers.global = [ "1.1.1.1" ]; # TODO: make nameservers constant
+          dns = let
+            tailnetNodes = {
+              server  = "100.64.0.1";
+              bastion = "100.64.0.2";
+              desktop  = "100.64.0.3";
+            };
+          in {
+            magic_dns = true;
+            base_domain = "ts.${config.networking.domain}";
+            override_local_dns = false;
+            extra_records = lib.mapAttrsToList (host: ip: {
+              name = "${host}.${config.networking.domain}";
+              type = "A";
+              value = ip;
+            }) tailnetNodes;
           };
+          # TODO: policy
         };
       };
 
@@ -138,11 +115,12 @@ in
             };
           };
 
+          # TODO: split brain DNS for plex.willmckinnon.com, only need one entry in plex  Custom server access URLs then
           ${config.networking.fqdn} = {
             forceSSL = true;
             useACMEHost = config.networking.fqdn;
             locations."/" = {
-              proxyPass = "http://${config.constants.loopbackAddr}:32400";
+              proxyPass = "http://plex.server.willmckinnon.com";
               proxyWebsockets = true;
 
               extraConfig = ''
@@ -169,6 +147,11 @@ in
       };
     };
 
+    systemd.services = {
+      tailscaled.after = [ "headscale.service" ];
+      nginx.after = [ "tailscaled.service" ];
+    };
+
     # TODO: move to module for servers?
     system.autoUpgrade = {
       enable = false; # disabled: 512MB droplet OOMs while evaluating a rebuild
@@ -178,6 +161,15 @@ in
       randomizedDelaySec = "45min";
     };
 
-    environment.etc."ssh/ssh_host_ed25519_key.pub".source = ./ssh_host_ed25519_key.pub;
+    environment = {
+      persistence.${config.constants.persistentDir}.directories = [{
+        directory = "/var/lib/headscale";
+        user = "headscale";
+        group = "headscale";
+        mode = "0750";
+      }];
+      etc."ssh/ssh_host_ed25519_key.pub".source = ./ssh_host_ed25519_key.pub;
+    };
   };
 }
+

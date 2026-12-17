@@ -5,17 +5,15 @@
     plexPort = 32400;
     localAddress = "${config.constants.loopbackAddr}:${toString plexPort}";
     baseDomain = config.networking.fqdn;
-    address = "plex.${baseDomain}";
 
   in {
     services = {
       plex = {
         enable = true;
         dataDir = "/data/plex";
-        openFirewall = true;
       };
 
-      nginx.virtualHosts."${address}" = {
+      nginx.virtualHosts."plex.${baseDomain}" = {
         useACMEHost = baseDomain;
         forceSSL = true;
         kTLS = true;
@@ -40,14 +38,6 @@
           proxy_buffering off;
         '';
       };
-
-      # TODO: don't use root user, use diff key?
-      # TODO: use bastion's FQDN
-      autossh.sessions = [{
-        extraArguments = "-nNT -o ServerAliveInterval=10 -o ServerAliveCountMax=2 -o StrictHostKeyChecking=accept-new -o ExitOnForwardFailure=yes -R ${toString plexPort}:localhost:${toString plexPort} root@192.168.100.1 -i ${config.constants.persistentDir}/etc/ssh/ssh_host_ed25519_key";
-        name = "plex-tunnel";
-        user = "root";
-      }];
     };
   };
 }

@@ -5,7 +5,7 @@
     home = {
       packages = with pkgs; [
         blender
-        #freecad
+        freecad
         orca-slicer
       ];
 

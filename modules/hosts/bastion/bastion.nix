@@ -39,7 +39,6 @@ in
       useDHCP = lib.mkForce false;
       firewall = {
         allowedTCPPorts = lib.mkForce [ 80 443 ]; # disable all TCP ports except 80 & 443 (HTTPS)
-        allowedUDPPorts = [ 3478 ]; # headscale STUN
         interfaces.${config.services.tailscale.interfaceName}.allowedTCPPorts = config.services.openssh.ports; # SSH only through tailscale
       };
     };
@@ -81,6 +80,8 @@ in
           server_url = "https://${headscaleFQDN}";
           dns = let
             tailnetNodes = {
+              "plex.server" = "100.64.0.1";
+              "syncthing.server" = "100.64.0.1";
               server  = "100.64.0.1";
               bastion = "100.64.0.2";
               desktop  = "100.64.0.3";
@@ -115,19 +116,22 @@ in
             };
           };
 
-          # TODO: split brain DNS for plex.willmckinnon.com, only need one entry in plex  Custom server access URLs then
+          # TODO: split brain DNS for plex.willmckinnon.com, only need one entry in plex custom server access URLs then
           ${config.networking.fqdn} = {
             forceSSL = true;
             useACMEHost = config.networking.fqdn;
             locations."/" = {
-              proxyPass = "http://plex.server.willmckinnon.com";
-              proxyWebsockets = true;
-
+              # use `$upstream` to skip DNS resolution at startup, to avoid tailscale / headscale DNS race
               extraConfig = ''
+                resolver 100.100.100.100 valid=30s;
+                set $upstream "plex.server.willmckinnon.com";
+                proxy_pass http://$upstream;
+
                 client_max_body_size 100M;
                 proxy_buffering off;
                 proxy_request_buffering off;
               '';
+              proxyWebsockets = true;
             };
           };
         };

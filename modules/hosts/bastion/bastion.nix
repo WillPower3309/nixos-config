@@ -82,14 +82,24 @@ in
             tailnetNodes = {
               "plex.server" = "100.64.0.1";
               "syncthing.server" = "100.64.0.1";
-              server  = "100.64.0.1";
+              "radicale.server" = "100.64.0.1";
+              "radarr.server" = "100.64.0.1";
+              "sonarr.server" = "100.64.0.1";
+              "prowlarr.server" = "100.64.0.1";
+              "transmission.server" = "100.64.0.1";
+              "meshcentral.server" = "100.64.0.1";
+              "tandoor.server" = "100.64.0.1";
+              server = "100.64.0.1";
               bastion = "100.64.0.2";
-              desktop  = "100.64.0.3";
+              desktop = "100.64.0.3";
+              laptop = "100.64.0.4";
+              node0 = "100.64.0.5";
             };
           in {
             magic_dns = true;
             base_domain = "ts.${config.networking.domain}";
             override_local_dns = false;
+            # TODO: point to a file which is generated dynamically, hooked to DB updates
             extra_records = lib.mapAttrsToList (host: ip: {
               name = "${host}.${config.networking.domain}";
               type = "A";
@@ -116,7 +126,7 @@ in
             };
           };
 
-          # TODO: split brain DNS for plex.willmckinnon.com, only need one entry in plex custom server access URLs then
+          # TODO: split brain DNS: use plex.willmckinnon.com as the only domain name for all plex access
           ${config.networking.fqdn} = {
             forceSSL = true;
             useACMEHost = config.networking.fqdn;
@@ -124,8 +134,17 @@ in
               # use `$upstream` to skip DNS resolution at startup, to avoid tailscale / headscale DNS race
               extraConfig = ''
                 resolver 100.100.100.100 valid=30s;
-                set $upstream "plex.server.willmckinnon.com";
-                proxy_pass http://$upstream;
+                set $upstream "plex.server.${config.networking.domain}";
+
+                proxy_pass https://$upstream;
+                proxy_ssl_server_name on;
+                proxy_ssl_name $upstream;
+
+                # defining any proxy_set_header at this level drops the inherited recommended* headers, so they are restated
+                proxy_set_header Host $upstream;
+                proxy_set_header X-Real-IP $remote_addr;
+                proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+                proxy_set_header X-Forwarded-Proto $scheme;
 
                 client_max_body_size 100M;
                 proxy_buffering off;

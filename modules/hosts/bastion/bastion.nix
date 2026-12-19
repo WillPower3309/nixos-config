@@ -160,13 +160,16 @@ in
         inherit maxretry;
         enable = true;
         bantime = "1h";
-        jails = lib.genAttrs [ "nginx-botsearch" "nginx-forbidden" ] (filter: {
-          settings = {
-            inherit filter maxretry;
+        jails = {
+          # botsearch matches 404s to known bot paths in the access log
+          nginx-botsearch.settings = {
             enabled = true;
-            logpath = "/var/log/nginx/error.log";
+            filter = "nginx-botsearch";
+            backend = "auto";
+            logpath = "/var/log/nginx/access.log";
+            inherit maxretry;
           };
-        });
+        };
       };
     };
 
@@ -176,9 +179,10 @@ in
     };
 
     # TODO: move to module for servers?
+    # TODO: auto with github actions and cachix, then it will download the binaries instead of evaluating anything
     system.autoUpgrade = {
       enable = false; # disabled: 512MB droplet OOMs while evaluating a rebuild
-      allowReboot = false; # TODO: set with maintenance window?
+      allowReboot = true;
       dates = "04:00";
       flake = "github:willpower3309/nixos-config#${hostName}";
       randomizedDelaySec = "45min";

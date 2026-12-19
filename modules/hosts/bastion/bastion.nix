@@ -1,6 +1,5 @@
 { inputs, lib, ... }:
 
-# TODO: headscale: create restricted plex tunnel user
 let
   hostName = "bastion";
 in
@@ -30,6 +29,40 @@ in
       loader = {
         systemd-boot.enable = false;
         grub.devices = lib.mkForce [ "/dev/vda" ];
+      };
+      kernel.sysctl = {
+        # Reverse-path filter to drop spoofed-source packets.
+        "net.ipv4.conf.all.rp_filter" = 1;
+        "net.ipv4.conf.default.rp_filter" = 1;
+
+        # Do not accept source-routed packets.
+        "net.ipv4.conf.all.accept_source_route" = 0;
+        "net.ipv4.conf.default.accept_source_route" = 0;
+        "net.ipv6.conf.all.accept_source_route" = 0;
+        "net.ipv6.conf.default.accept_source_route" = 0;
+
+        # Do not accept ICMP redirects (prevents route manipulation).
+        "net.ipv4.conf.all.accept_redirects" = 0;
+        "net.ipv4.conf.default.accept_redirects" = 0;
+        "net.ipv6.conf.all.accept_redirects" = 0;
+        "net.ipv6.conf.default.accept_redirects" = 0;
+
+        # Do not send ICMP redirects (this host is not a router).
+        "net.ipv4.conf.all.send_redirects" = 0;
+        "net.ipv4.conf.default.send_redirects" = 0;
+
+        # Enable SYN cookies to resist SYN-flood attacks.
+        "net.ipv4.tcp_syncookies" = 1;
+
+        # Ignore ICMP broadcast pings (smurf amplification).
+        "net.ipv4.icmp_echo_ignore_broadcasts" = 1;
+
+        # Ignore bogus ICMP error responses.
+        "net.ipv4.icmp_ignore_bogus_error_responses" = 1;
+
+        # Log packets with impossible source addresses.
+        "net.ipv4.conf.all.log_martians" = 1;
+        "net.ipv4.conf.default.log_martians" = 1;
       };
     };
 
@@ -78,6 +111,9 @@ in
         port = 8080;
         settings = {
           server_url = "https://${headscaleFQDN}";
+          logtail.enabled = false;
+          disable_check_updates = true;
+
           dns = let
             tailnetNodes = {
               "plex.server" = "100.64.0.1";
@@ -106,7 +142,6 @@ in
               value = ip;
             }) tailnetNodes;
           };
-          # TODO: policy
         };
       };
 
@@ -178,13 +213,11 @@ in
       nginx.after = [ "tailscaled.service" ];
     };
 
-    # TODO: move to module for servers?
-    # TODO: auto with github actions and cachix, then it will download the binaries instead of evaluating anything
     system.autoUpgrade = {
-      enable = false; # disabled: 512MB droplet OOMs while evaluating a rebuild
+      enable = false; # TODO
       allowReboot = true;
       dates = "04:00";
-      flake = "github:willpower3309/nixos-config#${hostName}";
+      flake = "github:willpower3309/nixos-config/auto-update#${hostName}";
       randomizedDelaySec = "45min";
     };
 

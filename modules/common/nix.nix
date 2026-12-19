@@ -7,8 +7,8 @@
 
       gc = {
         automatic = true;
-        dates = "thursday";
-        options = "--delete-older-than 8d";
+        dates = "weekly";
+        options = "--delete-older-than 7d";
       };
     };
 

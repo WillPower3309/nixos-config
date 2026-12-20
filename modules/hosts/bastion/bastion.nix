@@ -31,10 +31,6 @@ in
         grub.devices = lib.mkForce [ "/dev/vda" ];
       };
       kernel.sysctl = {
-        # Reverse-path filter to drop spoofed-source packets.
-        "net.ipv4.conf.all.rp_filter" = 1;
-        "net.ipv4.conf.default.rp_filter" = 1;
-
         # Do not accept source-routed packets.
         "net.ipv4.conf.all.accept_source_route" = 0;
         "net.ipv4.conf.default.accept_source_route" = 0;

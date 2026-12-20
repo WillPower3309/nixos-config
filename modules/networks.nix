@@ -51,6 +51,7 @@ in {
         { ip-address = "10.1.10.6"; hw-address = "9c:6b:00:19:ed:ff"; hostname = "server"; }
         { ip-address = "10.1.10.8"; hw-address = "04:7c:16:76:a9:9c"; hostname = "desktop"; }
         { ip-address = "10.1.10.10"; hw-address = "c0:f5:35:f4:95:bd"; hostname = "3d-printer"; }
+        { ip-address = "10.1.10.11"; hw-address = "00:06:78:ff:86:2c"; hostname = "denon-avr"; }
       ];
     };
     # guest

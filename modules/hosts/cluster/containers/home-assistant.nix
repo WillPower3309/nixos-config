@@ -144,89 +144,93 @@ in {
     ip-address = "10.1.10.20"; # cluster VIP (hosts/cluster/cluster.nix)
   }];
 
-  flake.modules.nixos.cluster.services.k3s.manifests.${name}.content = {
-    apiVersion = "apps/v1";
-    kind = "Deployment";
-    metadata = {
-      inherit name;
-      namespace = "default";
-    };
-    spec = {
-      replicas = 1;
-      strategy.type = "Recreate"; # only one pod can use the hostPath state
-      selector.matchLabels.app = name;
-      template = {
-        metadata.labels.app = name;
-        # changing configFiles rewrites this annotation, forcing a rollout (subPath mounts never update in-place)
-        metadata.annotations."home-assistant/config-hash" = builtins.hashString "sha256" (builtins.toJSON configFiles);
+  flake.modules.nixos.cluster = { config, ... }: {
+    services.k3s.manifests = {
+      ${name}.content = {
+        apiVersion = "apps/v1";
+        kind = "Deployment";
+        metadata = {
+          inherit name;
+          namespace = "default";
+        };
         spec = {
-          # pinned to node0: the state lives on node0's disk (until ceph)
-          affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms = [{
-            matchExpressions = [{
-              key = "kubernetes.io/hostname";
-              operator = "In";
-              values = [ "node0" ];
-            }];
-          }];
-          containers = [{
-            inherit name;
-            # nix-snapshotter loads the image from the store path (in every node's closure via this manifest)
-            image = "nix:0${image}";
-            imagePullPolicy = "IfNotPresent";
-            ports = [{ containerPort = port; }];
-            env = [{ name = "TZ"; value = "America/Toronto"; }];
-            volumeMounts = [
-              { name = "config"; mountPath = "/config"; }
-            ] ++ lib.mapAttrsToList (file: _: {
-              name = "config-files";
-              mountPath = "/config/${file}";
-              subPath = file;
-              readOnly = true;
-            }) configFiles;
-          }];
-          volumes = [
-            {
-              name = "config";
-              hostPath = {
-                path = stateDir;
-                type = "DirectoryOrCreate";
-              };
-            }
-            { name = "config-files"; configMap.name = name; }
-          ];
+          replicas = 1;
+          strategy.type = "Recreate"; # only one pod can use the hostPath state
+          selector.matchLabels.app = name;
+          template = {
+            metadata.labels.app = name;
+            # changing configFiles rewrites this annotation, forcing a rollout (subPath mounts never update in-place)
+            metadata.annotations."home-assistant/config-hash" = builtins.hashString "sha256" (builtins.toJSON configFiles);
+            spec = {
+              # pinned to node0: the state lives on node0's disk (until ceph)
+              affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms = [{
+                matchExpressions = [{
+                  key = "kubernetes.io/hostname";
+                  operator = "In";
+                  values = [ "node0" ];
+                }];
+              }];
+              containers = [{
+                inherit name;
+                # nix-snapshotter loads the image from the store path (in every node's closure via this manifest)
+                image = "nix:0${image}";
+                imagePullPolicy = "IfNotPresent";
+                ports = [{ containerPort = port; }];
+                env = [{ name = "TZ"; value = "America/Toronto"; }];
+                volumeMounts = [
+                  { name = "config"; mountPath = "/config"; }
+                ] ++ lib.mapAttrsToList (file: _: {
+                  name = "config-files";
+                  mountPath = "/config/${file}";
+                  subPath = file;
+                  readOnly = true;
+                }) configFiles;
+              }];
+              volumes = [
+                {
+                  name = "config";
+                  hostPath = {
+                    path = stateDir;
+                    type = "DirectoryOrCreate";
+                  };
+                }
+                { name = "config-files"; configMap.name = name; }
+              ];
+            };
+          };
         };
       };
-    };
-  };
 
-  flake.modules.nixos.cluster.services.k3s.manifests."${name}-config".content = {
-    apiVersion = "v1";
-    kind = "ConfigMap";
-    metadata = { inherit name; namespace = "default"; };
-    data = configFiles;
-  };
+      "${name}-config".content = {
+        apiVersion = "v1";
+        kind = "ConfigMap";
+        metadata = { inherit name; namespace = "default"; };
+        data = configFiles;
+      };
 
-  flake.modules.nixos.cluster.services.k3s.manifests."${name}-service".content = {
-    apiVersion = "v1";
-    kind = "Service";
-    metadata = { inherit name; namespace = "default"; };
-    spec = {
-      selector.app = name; # matches the Deployment's pod labels
-      ports = [{ inherit port; targetPort = port; }];
-    };
-  };
+      "${name}-service".content = {
+        apiVersion = "v1";
+        kind = "Service";
+        metadata = { inherit name; namespace = "default"; };
+        spec = {
+          selector.app = name; # matches the Deployment's pod labels
+          ports = [{ inherit port; targetPort = port; }];
+        };
+      };
 
-  flake.modules.nixos.cluster.services.k3s.manifests."${name}-ingress".content = {
-    apiVersion = "traefik.io/v1alpha1";
-    kind = "IngressRoute";
-    metadata = { inherit name; namespace = "default"; };
-    spec = {
-      entryPoints = [ "websecure" ];
-      routes = [{
-        kind = "Rule";
-        match = "Host(\`${name}.willmckinnon.com\`)"; # TODO: config.constants.domain
-        services = [{ inherit name port; }];
-      }];
+      "${name}-ingress".content = {
+        apiVersion = "traefik.io/v1alpha1";
+        kind = "IngressRoute";
+        metadata = { inherit name; namespace = "default"; };
+        spec = {
+          entryPoints = [ "websecure" ];
+          routes = [{
+            kind = "Rule";
+            match = "Host(\`${name}.${config.networking.domain}\`)";
+            services = [{ inherit name port; }];
+          }];
+        };
+      };
     };
   };
 }

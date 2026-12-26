@@ -8,13 +8,30 @@
   flake.modules.homeManager.will = { lib, nixosConfig, pkgs, config, ... }:
   let
     isDesktop = (nixosConfig.networking.hostName or "") == "desktop";
+    rapidshell = inputs.rapidshell.packages.${pkgs.stdenv.hostPlatform.system}.default;
   in {
     home.packages = with pkgs; [
       autotiling
       slurp
       grim
       wlsunset
-    ] ++ [ inputs.rapidshell.packages.${pkgs.stdenv.hostPlatform.system}.default ];
+    ] ++ [ rapidshell ];
+
+    systemd.user.services.rapidshell = {
+      Unit = {
+        Description = "rapidshell (Quickshell)";
+        PartOf = [ "graphical-session.target" ];
+        After = [ "graphical-session.target" ];
+      };
+      Service = {
+        ExecStart = "${rapidshell}/bin/rapidshell";
+        Restart = "on-failure";
+        RestartSec = "2";
+      };
+      Install = {
+        WantedBy = [ "graphical-session.target" ];
+      };
+    };
 
     wayland.windowManager.sway = {
       enable = true;
@@ -56,7 +73,10 @@
         };
 
         output = {
-          "*".scale = "1.5";
+          "*" = {
+            scale = "1.5";
+            bg = "#000000 solid_color"; # initial black background for shell fade in animation
+          };
           # Samsung Odyssey G9
           "Samsung Electric Company LC49G95T H4ZT300322" = lib.mkIf isDesktop {
             pos = "0 1080";
@@ -67,7 +87,7 @@
             render_bit_depth = "8";
             scale = "1";
           };
-          # LG 34 inch ultrawide
+          #LG 34 inch ultrawide
           "LG Electronics LG ULTRAWIDE 0x0002D12B" = lib.mkIf isDesktop {
             pos = "427 0";
             scale = "1";
@@ -78,8 +98,7 @@
 
         startup = [
           { command = "autotiling"; }
-          { command = "rapidshell"; }
-          { command = "wlsunset -l 43.7 -L -79.3"; }
+          { command = "wlsunset -l 43.7 -L -79.3"; } # TODO: fix
         ];
 
         window = {

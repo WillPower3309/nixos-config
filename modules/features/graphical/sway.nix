@@ -8,30 +8,11 @@
   flake.modules.homeManager.will = { lib, nixosConfig, pkgs, config, ... }:
   let
     isDesktop = (nixosConfig.networking.hostName or "") == "desktop";
-    rapidshell = inputs.rapidshell.packages.${pkgs.stdenv.hostPlatform.system}.default;
   in {
     home.packages = with pkgs; [
-      autotiling
       slurp
       grim
-      wlsunset
-    ] ++ [ rapidshell ];
-
-    systemd.user.services.rapidshell = {
-      Unit = {
-        Description = "rapidshell (Quickshell)";
-        PartOf = [ "graphical-session.target" ];
-        After = [ "graphical-session.target" ];
-      };
-      Service = {
-        ExecStart = "${rapidshell}/bin/rapidshell";
-        Restart = "on-failure";
-        RestartSec = "2";
-      };
-      Install = {
-        WantedBy = [ "graphical-session.target" ];
-      };
-    };
+    ];
 
     wayland.windowManager.sway = {
       enable = true;
@@ -96,10 +77,7 @@
 
         seat.seat0.hide_cursor = "3000";
 
-        startup = [
-          { command = "autotiling"; }
-          { command = "wlsunset -l 43.7 -L -79.3"; } # TODO: fix
-        ];
+        startup = [{ command = "${pkgs.autotiling}/bin/autotiling"; }];
 
         window = {
           border = 2;

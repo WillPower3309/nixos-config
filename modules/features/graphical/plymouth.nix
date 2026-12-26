@@ -3,8 +3,13 @@
     boot = {
       plymouth.enable = true;
 
-      initrd.kernelModules = [ "simpledrm" ]; # TODO: needed?
-      kernelParams = [ "quiet" "plymouth.use-simpledrm" "amdgpu.seamless=1" ];
+      kernelParams = [
+        "quiet"
+        "plymouth.use-simpledrm"
+        "amdgpu.seamless=1"
+        "vt.global_cursor_default=0"
+        "plymouth.ignore-serial-consoles"
+      ];
       consoleLogLevel = 0;
       loader.timeout = 0;
     };
